@@ -173,8 +173,9 @@ self.addEventListener('message', (event) => {
 // Periodic update check
 async function checkForUpdate() {
     try {
-        const reg = await self.registration.update();
-        return !!reg.waiting;
+        const registration = self.registration;
+        await registration.update();
+        return Boolean(registration.waiting);
     } catch (err) {
         console.warn('[SW v5] Update check failed:', err);
         return false;
@@ -189,10 +190,7 @@ async function notifyClientsOfUpdate() {
     });
 }
 
-// Check for updates when SW becomes active
-// The page surfaces updates when an existing service-worker controller is replaced.
-
-});
+// The page checks for updates and displays the update prompt when a worker is waiting.
 
 // Background sync for offline data (if supported)
 self.addEventListener('sync', (event) => {
