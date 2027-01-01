@@ -4036,23 +4036,34 @@ function showErrorFallback(error) {
 // ========================================
 // SERVICE WORKER UPDATE LISTENER
 // ========================================
-function setupSWUpdateListener() {
-    if (!('serviceWorker' in navigator)) return;
+function setupSWUpdateListener(registration) {
+    if (!('serviceWorker' in navigator) || !registration) return;
 
     let hadController = Boolean(navigator.serviceWorker.controller);
+    const checkWaitingWorker = () => {
+        if (registration.waiting && navigator.serviceWorker.controller) showUpdateToast();
+    };
+
+    registration.addEventListener('updatefound', () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                showUpdateToast();
+            }
+        });
+    });
+
     navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (hadController) showUpdateToast();
         hadController = true;
     });
 
-    navigator.serviceWorker.addEventListener('message', event => {
-        if (event.data?.type === 'update-available') showUpdateToast();
-    });
-
+    checkWaitingWorker();
     setInterval(() => {
-        navigator.serviceWorker.getRegistration()
-            .then(registration => registration?.update())
-            .catch(() => {});
+        registration.update()
+            .then(checkWaitingWorker)
+            .catch(error => console.warn('[PWA] Update check failed:', error));
     }, 60 * 60 * 1000);
 }
 
@@ -4078,8 +4089,14 @@ function showUpdateToast() {
     `;
     document.body.appendChild(toast);
 
-    $('#toastReloadBtn')?.addEventListener('click', () => {
-        location.reload();
+    $('#toastReloadBtn')?.addEventListener('click', async () => {
+        const registration = await navigator.serviceWorker?.getRegistration();
+        if (registration?.waiting) {
+            navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+            registration.waiting.postMessage({ type: 'skipWaiting' });
+        } else {
+            location.reload();
+        }
     });
 
     $('#toastDismissBtn')?.addEventListener('click', () => {
@@ -4199,9 +4216,6 @@ async function initCore() {
     // Check for program completion
     setTimeout(showProgramCompletion, 2000);
 
-    // Setup SW update listener
-    setupSWUpdateListener();
-
     renderMainContent();
 
     // Event listeners
@@ -4243,7 +4257,8 @@ async function initCore() {
     // Service Worker registration (relative path for GitHub Pages)
     if ('serviceWorker' in navigator) {
         try {
-            await navigator.serviceWorker.register('sw.js', { scope: './' });
+            const registration = await navigator.serviceWorker.register('sw.js', { scope: './' });
+            setupSWUpdateListener(registration);
         } catch (e) { /* SW optional */ }
     }
 
