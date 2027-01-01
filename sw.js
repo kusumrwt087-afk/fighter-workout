@@ -1,10 +1,10 @@
 /**
- * Fighter Workout System - Service Worker v6.0
+ * Fighter Workout System - Service Worker v8.0
  * Network-first HTML, Cache-first assets, Stale-while-revalidate data
  * Update detection with client notification
  */
 
-const CACHE_NAME = 'fighter-workout-v7';
+const CACHE_NAME = 'fighter-workout-v8';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -174,7 +174,7 @@ self.addEventListener('message', (event) => {
 async function checkForUpdate() {
     try {
         const reg = await self.registration.update();
-        return !!reg;
+        return !!reg.waiting;
     } catch (err) {
         console.warn('[SW v5] Update check failed:', err);
         return false;
@@ -190,13 +190,8 @@ async function notifyClientsOfUpdate() {
 }
 
 // Check for updates when SW becomes active
-self.addEventListener('activate', () => {
-    // Check for updates after activation
-    setTimeout(() => {
-        checkForUpdate().then(hasUpdate => {
-            if (hasUpdate) notifyClientsOfUpdate();
-        });
-    }, 5000);
+// The page surfaces updates when an existing service-worker controller is replaced.
+
 });
 
 // Background sync for offline data (if supported)
