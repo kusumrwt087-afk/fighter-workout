@@ -1213,7 +1213,7 @@ function renderTodayView() {
                 <div class="consistency-ring" title="Weekly consistency: ${consistency.completed}/${consistency.target} sessions">
                     <svg class="consistency-svg" width="56" height="56" viewBox="0 0 56 56">
                         <circle class="consistency-bg" cx="28" cy="28" r="24"></circle>
-                        <circle class="consistency-fill" cx="28" cy="28" r="24" id="consistencyCircle" style="stroke-dashoffset: ${consistencyOffset};"></div>
+                        <circle class="consistency-fill" cx="28" cy="28" r="24" id="consistencyCircle" style="stroke-dashoffset: ${consistencyOffset};"></circle>
                     </svg>
                     <span class="consistency-text">${consistency.completed}/${consistency.target}</span>
                 </div>
@@ -1957,39 +1957,31 @@ function renderHistoryView() {
     const main = $('#mainContent');
     if (!main) return;
 
-    // Calculate stats
-    const totalWorkouts = State.completedDays.size;
-    const totalExercisesLogged = State.exerciseLogs.size;
-    let totalSets = 0, totalReps = 0;
+    const totalWorkouts = [...State.completedDays].filter(key => /^w\d+_d\d+$/.test(key)).length;
+    let totalSets = 0;
+    let totalReps = 0;
     State.exerciseLogs.forEach(logs => {
-        logs.forEach(log => { totalSets++; totalReps += log.reps; });
+        logs.forEach(log => {
+            totalSets++;
+            totalReps += Number(log.reps) || 0;
+        });
     });
     const currentStreak = calculateStreak();
-
-    // Get progress data for tracked exercises
-    const trackedKeys = ['pullups', 'chinups', 'pushups', 'diamondPushups', 'explosivePushups', 'pikePushups', 'pseudoPlanchePushups', 'archerPushups', 'bulgarianSplitSquats', 'singleLegRDL', 'calfRaises', 'bicepsCurls', 'overheadPress', 'australianRows', 'commandoPullups', 'tuckPullups', 'pullupPyramid', 'pushupPyramid'];
 
     main.innerHTML = `
         <div class="history-view">
             <h2 style="margin-bottom: var(--space-lg);">History & Progress</h2>
-
-            <!-- Stats -->
             <div class="history-stats">
                 <div class="stat-card"><div class="stat-value">${totalWorkouts}</div><div class="stat-label">Workouts Done</div></div>
                 <div class="stat-card"><div class="stat-value">${currentStreak}</div><div class="stat-label">Current Streak</div></div>
                 <div class="stat-card"><div class="stat-value">${totalSets}</div><div class="stat-label">Total Sets</div></div>
                 <div class="stat-card"><div class="stat-value">${totalReps}</div><div class="stat-label">Total Reps</div></div>
             </div>
-
-            <!-- Progress Charts -->
             <div class="progress-charts" id="progressCharts"></div>
-
-            <!-- Session History -->
             <h3 style="margin: var(--space-xl) 0 var(--space-md); font-size: 1rem;">Recent Sessions</h3>
             <div class="history-list" id="historyList"></div>
         </div>
     `;
-
     renderProgressCharts();
     renderHistoryList();
 }
@@ -2866,26 +2858,21 @@ function showReadinessCheckin() {
 }
 
 function showReadinessFeedback(data) {
-    let message = '📋 Readiness saved. ';
+    let message = 'Readiness check-in saved. ';
     const total = data.sleepQuality + (11 - data.soreness) + data.energy + data.mood;
-    const avg = total / 4;
+    const average = total / 4;
 
-    if (avg >= 8) {
-        message += '🔥 You\'re primed! Push hard today.';
-    } else if (avg >= 6) {
-        message += '✅ Good to go. Train as planned.';
-    } else if (avg >= 4) {
-        message += '⚠️ Moderate readiness. Consider reducing volume 20% or focus on technique.';
+    if (average >= 8) {
+        message += 'Good readiness. Follow the planned session and keep your form controlled.';
+    } else if (average >= 6) {
+        message += 'Follow the planned session at a comfortable pace.';
+    } else if (average >= 4) {
+        message += 'Consider a lighter session or recovery-focused activity.';
     } else {
-        message += '🛑 Low readiness. Consider active recovery or mobility only. Listen to your body.';
+        message += 'Recovery may be the better choice today. Listen to your body and seek adult or coach guidance if you feel unwell.';
     }
-
-    // Also check sleep
     const sleepHours = data.sleepHours + data.sleepMins / 60;
-    if (sleepHours < 7) {
-        message += '\n💤 Sleep under 7h — prioritize recovery today.';
-    }
-
+    if (sleepHours < 7) message += '\nPrioritize sleep and recovery.';
     alert(message);
 }
 
@@ -3530,7 +3517,9 @@ function handleKeydown(e) {
         // View switching with numbers
         if (e.key >= '1' && e.key <= '5') {
             const views = ['today', 'calendar', 'workout', 'history', 'settings'];
-            switchView(views[parseInt(e.key) - 1]);
+            const selectedView = views[parseInt(e.key) - 1];
+            if (selectedView === 'workout') showPainCheck();
+            else switchView(selectedView);
         }
 
         // Arrow keys for day navigation (when in today view)
@@ -3655,36 +3644,29 @@ function applyReadinessScaling(dayPlan, readinessScore) {
     if (!dayPlan || dayPlan.isRestDay) return dayPlan;
 
     let volumeMult = 1.0;
-    let intensityMult = 1.0;
-    let notes = [];
-
-    if (readinessScore < 4) {        // Low
+    const notes = [];
+    if (readinessScore < 4) {
         volumeMult = 0.7;
-        intensityMult = 0.8;
-        notes.push('🛑 Low readiness: -30% volume, -20% intensity, added mobility');
-    } else if (readinessScore < 6) { // Moderate
+        notes.push('Low readiness: consider a lighter session and prioritize recovery.');
+    } else if (readinessScore < 6) {
         volumeMult = 0.85;
-        intensityMult = 0.9;
-        notes.push('⚠️ Moderate readiness: -15% volume, focus on technique');
-    } else if (readinessScore >= 8) { // Primed
-        volumeMult = 1.1;
-        intensityMult = 1.05;
-        notes.push('🔥 Primed: +10% volume, optional challenge set on main lifts');
+        notes.push('Moderate readiness: keep the session controlled and focus on technique.');
+    } else if (readinessScore >= 8) {
+        notes.push('Good readiness: follow the planned session; no extra sets are added.');
     }
-
-    if (volumeMult === 1.0 && intensityMult === 1.0) return dayPlan;
+    if (volumeMult === 1.0) return dayPlan;
 
     return {
         ...dayPlan,
         sections: dayPlan.sections.map(section => ({
             ...section,
-            exercises: section.exercises.map(ex => {
-                const scaled = { ...ex };
-                const setsMatch = ex.sets.match(/^(\d+)\s*[×x]/);
+            exercises: section.exercises.map(exercise => {
+                const scaled = { ...exercise };
+                const setsMatch = exercise.sets.match(/^(\d+)\s*[×x]/);
                 if (setsMatch) {
                     const baseSets = parseInt(setsMatch[1], 10);
                     const newSets = Math.max(1, Math.round(baseSets * volumeMult));
-                    scaled.sets = ex.sets.replace(/^\d+/, newSets.toString());
+                    scaled.sets = exercise.sets.replace(/^\d+/, newSets.toString());
                 }
                 scaled.readinessNote = notes.join('; ');
                 return scaled;
@@ -4041,7 +4023,7 @@ async function initCore() {
     checkAndShowReadiness();
 
     // Check for program completion
-    setTimeout(() => checkProgramCompletion(), 2000);
+    setTimeout(showProgramCompletion, 2000);
 
     // Setup SW update listener
     setupSWUpdateListener();
