@@ -66,6 +66,7 @@ const State = {
         interval: null,
         startTime: 0,
         targetDuration: 0,
+        elapsedMs: 0,
         remaining: 0,
         isRunning: false,
         type: 'rest',
@@ -186,11 +187,23 @@ const StorageManager = {
 
     async _idbPut(storeName, data) {
         return new Promise((resolve, reject) => {
+            let result;
+            let settled = false;
             const tx = this.db.transaction(storeName, 'readwrite');
-            const store = tx.objectStore(storeName);
-            const request = store.put(data);
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
+            const request = tx.objectStore(storeName).put(data);
+            request.onsuccess = () => { result = request.result; };
+            request.onerror = () => {
+                if (!settled) { settled = true; reject(request.error || tx.error); }
+            };
+            tx.oncomplete = () => {
+                if (!settled) { settled = true; resolve(result); }
+            };
+            tx.onerror = () => {
+                if (!settled) { settled = true; reject(tx.error || request.error); }
+            };
+            tx.onabort = () => {
+                if (!settled) { settled = true; reject(tx.error || new Error('IndexedDB write aborted')); }
+            };
         });
     },
 
@@ -289,6 +302,24 @@ const StorageManager = {
         for (const [key, value] of Object.entries(state)) {
             await this.save(key, value);
         }
+    },
+
+    async clearAll() {
+        const localKeys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith(STORAGE_PREFIX)) localKeys.push(key);
+        }
+        localKeys.forEach(key => localStorage.removeItem(key));
+        if (!this.db) return;
+        await new Promise((resolve, reject) => {
+            const tx = this.db.transaction(['state', 'backups'], 'readwrite');
+            tx.objectStore('state').clear();
+            tx.objectStore('backups').clear();
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error || new Error('Could not clear workout data'));
+            tx.onabort = () => reject(tx.error || new Error('Workout data reset was aborted'));
+        });
     }
 };
 
@@ -628,8 +659,8 @@ async function requestWakeLock() {
 }
 
 function releaseWakeLock(wakeLock) {
-    if (wakeLock) {
-        wakeLock.release().catch(() => {});
+    if (wakeLock && typeof wakeLock.release === 'function') {
+        Promise.resolve(wakeLock.release()).catch(() => {});
         const indicator = $('#wakeLockIndicator');
         if (indicator) indicator.hidden = true;
     }
@@ -683,118 +714,141 @@ function isExerciseCompleted(week, dayIndex, exerciseId) {
 // TIMER LOGIC (Timestamp-based, no double-speed)
 // ========================================
 function startTimer(config) {
-    const { duration, type, config: timerConfig, onTick, onPhaseChange, onComplete } = config;
+    const { duration, type = 'rest', config: timerConfig = {}, onTick, onPhaseChange, onComplete } = config || {};
+    const safeDuration = Number(duration);
+    if (!Number.isFinite(safeDuration) || safeDuration <= 0) return;
 
-    // Clear any existing timer
+    const rounds = Math.max(1, Math.floor(Number(timerConfig.rounds) || 1));
+    const workSeconds = Math.max(1, Number(timerConfig.workSeconds) || safeDuration);
+    const restSeconds = Math.max(0, Number(timerConfig.restSeconds) || 0);
+    const totalSeconds = type === 'rest'
+        ? safeDuration
+        : (rounds * workSeconds) + (Math.max(0, rounds - 1) * restSeconds);
+
     stopTimer();
-
-    State.timer = {
+    const timerState = {
         interval: null,
         startTime: Date.now(),
-        targetDuration: duration * 1000,
-        remaining: duration,
+        targetDuration: totalSeconds * 1000,
+        elapsedMs: 0,
+        remaining: type === 'rest' ? safeDuration : workSeconds,
         isRunning: true,
         type,
-        config: timerConfig,
-        roundState: { current: 0, total: timerConfig.rounds || 1, phase: 'work' },
+        config: { ...timerConfig, rounds, workSeconds, restSeconds },
+        roundState: { current: 1, total: rounds, phase: 'work' },
         onTick,
         onPhaseChange,
         onComplete
     };
-
+    State.timer = timerState;
     updateTimerDisplay();
-    State.timer.interval = setInterval(timerTick, 50); // 50ms for smooth progress bar
+    timerState.interval = setInterval(timerTick, 100);
 
-    // Request wake lock for timer visibility
     if (State.settings.wakeLockEnabled) {
-        State.workoutMode.wakeLock = requestWakeLock();
+        requestWakeLock().then(lock => {
+            if (!lock) return;
+            if (State.timer === timerState && State.timer.isRunning) State.workoutMode.wakeLock = lock;
+            else releaseWakeLock(lock);
+        });
     }
 }
 
 function timerTick() {
-    if (!State.timer.isRunning) return;
+    const timer = State.timer;
+    if (!timer.isRunning) return;
+    const elapsed = Math.min(timer.targetDuration, Math.max(0, Date.now() - timer.startTime));
+    timer.elapsedMs = elapsed;
 
-    const elapsed = Date.now() - State.timer.startTime;
-    let remaining = Math.max(0, Math.ceil((State.timer.targetDuration - elapsed) / 1000));
-
-    // Handle round-based timers (rounds, emom, intervals)
-    if (State.timer.type !== 'rest') {
-        const { roundState, config } = State.timer;
-        const totalWorkMs = config.workSeconds * 1000;
-        const totalRestMs = config.restSeconds * 1000;
-        const cycleMs = totalWorkMs + totalRestMs;
-        const cycleElapsed = elapsed % cycleMs;
-        const cycleIndex = Math.floor(elapsed / cycleMs);
-
-        if (cycleIndex >= config.rounds) {
-            // All rounds complete
-            stopTimer();
-            State.timer.remaining = 0;
-            updateTimerDisplay();
-            if (State.timer.onComplete) State.timer.onComplete();
-            playSound(880, 0.5);
-            vibrate([200, 100, 200]);
-            return;
-        }
-
-        if (cycleElapsed < totalWorkMs) {
-            // Work phase
-            remaining = Math.ceil((totalWorkMs - cycleElapsed) / 1000);
-            if (roundState.phase !== 'work') {
-                roundState.phase = 'work';
-                roundState.current = cycleIndex + 1;
-                if (State.timer.onPhaseChange) State.timer.onPhaseChange('work', roundState.current, config.rounds);
-                playSound(660, 0.2);
-                vibrate([50]);
-            }
-        } else {
-            // Rest phase
-            remaining = Math.ceil((cycleMs - cycleElapsed) / 1000);
-            if (roundState.phase !== 'rest') {
-                roundState.phase = 'rest';
-                if (State.timer.onPhaseChange) State.timer.onPhaseChange('rest', roundState.current, config.rounds);
-                playSound(440, 0.2);
-                vibrate([100, 50, 100]);
-            }
-        }
-        State.timer.remaining = remaining;
+    if (timer.type === 'rest') {
+        timer.remaining = Math.max(0, Math.ceil((timer.targetDuration - elapsed) / 1000));
     } else {
-        // Simple rest timer
-        State.timer.remaining = remaining;
-        if (remaining <= 0) {
+        const { workSeconds, restSeconds, rounds } = timer.config;
+        const workMs = workSeconds * 1000;
+        const restMs = restSeconds * 1000;
+        const cycleMs = workMs + restMs;
+
+        if (elapsed >= timer.targetDuration) {
+            timer.remaining = 0;
+            timer.roundState.current = rounds;
+            timer.roundState.phase = 'complete';
             stopTimer();
-            if (State.timer.onComplete) State.timer.onComplete();
+            updateTimerDisplay();
+            if (timer.onComplete) timer.onComplete();
             playSound(880, 0.5);
             vibrate([200, 100, 200]);
             return;
         }
+
+        const roundIndex = Math.min(rounds - 1, Math.floor(elapsed / cycleMs));
+        const offset = elapsed - (roundIndex * cycleMs);
+        const inRest = restMs > 0 && roundIndex < rounds - 1 && offset >= workMs;
+        const phase = inRest ? 'rest' : 'work';
+        const phaseElapsed = inRest ? offset - workMs : offset;
+        const phaseDuration = inRest ? restMs : workMs;
+        const currentRound = roundIndex + 1;
+
+        if (timer.roundState.phase !== phase || timer.roundState.current !== currentRound) {
+            timer.roundState.phase = phase;
+            timer.roundState.current = currentRound;
+            if (timer.onPhaseChange) timer.onPhaseChange(phase, currentRound, rounds);
+            playSound(phase === 'work' ? 660 : 440, 0.2);
+            vibrate(phase === 'work' ? [50] : [100, 50, 100]);
+        }
+        timer.remaining = Math.max(0, Math.ceil((phaseDuration - phaseElapsed) / 1000));
     }
 
+    if (timer.type === 'rest' && timer.remaining <= 0) {
+        stopTimer();
+        updateTimerDisplay();
+        if (timer.onComplete) timer.onComplete();
+        playSound(880, 0.5);
+        vibrate([200, 100, 200]);
+        return;
+    }
     updateTimerDisplay();
-    if (State.timer.onTick) State.timer.onTick(State.timer.remaining, State.timer.roundState);
+    if (timer.onTick) timer.onTick(timer.remaining, timer.roundState);
 }
 
 function pauseTimer() {
-    if (!State.timer.isRunning) return;
-    State.timer.isRunning = false;
-    if (State.timer.interval) {
-        clearInterval(State.timer.interval);
-        State.timer.interval = null;
+    const timer = State.timer;
+    if (!timer.isRunning) return;
+    timer.elapsedMs = Math.min(timer.targetDuration, Math.max(0, Date.now() - timer.startTime));
+    timer.isRunning = false;
+    if (timer.interval) {
+        clearInterval(timer.interval);
+        timer.interval = null;
     }
-    // Adjust startTime so resume works correctly
-    State.timer.startTime = Date.now() - (State.timer.targetDuration - State.timer.remaining * 1000);
+    releaseWakeLock(State.workoutMode.wakeLock);
+    State.workoutMode.wakeLock = null;
 }
 
 function resumeTimer() {
-    if (State.timer.isRunning) return;
-    State.timer.isRunning = true;
-    State.timer.startTime = Date.now() - (State.timer.targetDuration - State.timer.remaining * 1000);
-    State.timer.interval = setInterval(timerTick, 50);
+    const timer = State.timer;
+    if (timer.isRunning || timer.targetDuration <= 0 || timer.elapsedMs >= timer.targetDuration) return;
+    timer.isRunning = true;
+    timer.startTime = Date.now() - timer.elapsedMs;
+    timer.interval = setInterval(timerTick, 100);
+    if (State.settings.wakeLockEnabled) {
+        const timerState = timer;
+        requestWakeLock().then(lock => {
+            if (!lock) return;
+            if (State.timer === timerState && State.timer.isRunning) State.workoutMode.wakeLock = lock;
+            else releaseWakeLock(lock);
+        });
+    }
 }
 
 function resetTimer() {
     stopTimer();
-    State.timer.remaining = Math.ceil(State.timer.targetDuration / 1000);
+    State.timer.elapsedMs = 0;
+    State.timer.remaining = State.timer.type === 'rest'
+        ? Math.ceil(State.timer.targetDuration / 1000)
+        : Math.max(1, Number(State.timer.config.workSeconds) || 1);
+    State.timer.roundState = {
+        current: 1,
+        total: State.timer.config.rounds || 1,
+        phase: 'work'
+    };
     updateTimerDisplay();
 }
 
@@ -819,7 +873,7 @@ function updateTimerDisplay() {
 
     if (progressFill && progressBar) {
         const total = State.timer.targetDuration / 1000;
-        const pct = total > 0 ? (1 - State.timer.remaining / total) * 100 : 0;
+        const pct = total > 0 ? (State.timer.elapsedMs / 1000 / total) * 100 : 0;
         progressFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
         progressBar.setAttribute('aria-valuenow', Math.round(pct));
     }
@@ -832,7 +886,7 @@ function updateTimerDisplay() {
 
     if (roundInfo && State.timer.type !== 'rest') {
         const { roundState, config } = State.timer;
-        const phaseLabel = roundState.phase === 'work' ? 'WORK' : 'REST';
+        const phaseLabel = roundState.phase === 'work' ? 'WORK' : roundState.phase === 'rest' ? 'REST' : 'COMPLETE';
         roundInfo.innerHTML = `<strong>Round ${roundState.current} / ${config.rounds}</strong> — ${phaseLabel}`;
         roundInfo.hidden = false;
     } else if (roundInfo) {
