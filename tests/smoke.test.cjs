@@ -114,7 +114,7 @@ test('timer pause and resume use a persistent elapsed-time baseline', () => {
 
 test('backup import validates data and replaces stored state atomically', () => {
     assert.match(app, /\[2, 3\]\.includes\(data\.version\)/);
-    assert.match(app, /Backup field "completedDays" must be an array of strings/);
+    assert.match(app, /Backup field "\$\{name\}" must be an array of strings/);
     assert.match(app, /await StorageManager\.importFullState\(imported\)/);
     assert.match(app, /tx\.objectStore\('state'\)\.clear\(\)/);
 });
