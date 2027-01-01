@@ -1337,11 +1337,181 @@ strong { color: var(--fg-primary); }
 .chart-canvas { width: 100%; height: 200px; max-width: 100%; }
 
 /* ========================================
+   PERIODIZATION UI
+   ======================================== */
+.block-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: var(--space-xs) var(--space-sm);
+    border-radius: var(--radius-pill);
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+}
+.block-badge.block-1 { background: rgba(59,130,246,0.2); color: #3b82f6; border: 1px solid rgba(59,130,246,0.3); }
+.block-badge.block-2 { background: rgba(249,115,22,0.2); color: #f97316; border: 1px solid rgba(249,115,22,0.3); }
+.block-badge.block-3 { background: rgba(168,85,247,0.2); color: #a855f7; border: 1px solid rgba(168,85,247,0.3); }
+.block-badge.block-4 { background: rgba(34,197,94,0.2); color: #22c55e; border: 1px solid rgba(34,197,94,0.3); }
+
+.block-progress {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    margin-top: var(--space-sm);
+}
+.block-progress-bar {
+    flex: 1;
+    height: 6px;
+    background: var(--bg-tertiary);
+    border-radius: 3px;
+    overflow: hidden;
+}
+.block-progress-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width var(--transition-normal);
+}
+.block-progress-fill.block-1 { background: #3b82f6; }
+.block-progress-fill.block-2 { background: #f97316; }
+.block-progress-fill.block-3 { background: #a855f7; }
+.block-progress-fill.block-4 { background: #22c55e; }
+.block-progress-text {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+    min-width: 45px;
+}
+
+/* Weekly Consistency Ring (replaces daily streak) */
+.consistency-ring {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+}
+.consistency-svg {
+    transform: rotate(-90deg);
+    width: 56px;
+    height: 56px;
+}
+.consistency-bg {
+    fill: none;
+    stroke: var(--border-primary);
+    stroke-width: 5;
+}
+.consistency-fill {
+    fill: none;
+    stroke: var(--accent-success);
+    stroke-width: 5;
+    stroke-linecap: round;
+    stroke-dasharray: 150.8;
+    stroke-dashoffset: 150.8;
+    transition: stroke-dashoffset var(--transition-normal);
+    filter: drop-shadow(0 0 6px var(--accent-success));
+}
+.consistency-text {
+    position: absolute;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--fg-primary);
+    line-height: 1;
+}
+
+/* Rescue Workout Button */
+.rescue-btn {
+    background: linear-gradient(135deg, rgba(249,115,22,0.15) 0%, rgba(249,115,22,0.05) 100%) !important;
+    border-color: rgba(249,115,22,0.4) !important;
+    color: #f97316 !important;
+}
+.rescue-btn:hover {
+    background: linear-gradient(135deg, rgba(249,115,22,0.25) 0%, rgba(249,115,22,0.1) 100%) !important;
+    box-shadow: 0 0 20px rgba(249,115,22,0.3) !important;
+}
+
+/* Session Completion Modal */
+.session-complete-form .form-group { margin-bottom: var(--space-md); }
+.session-complete-form label { display: block; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg-muted); margin-bottom: var(--space-xs); }
+.session-complete-form select,
+.session-complete-form textarea,
+.session-complete-form input[type="range"] { width: 100%; }
+.session-complete-form .joint-flags { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.session-complete-form .joint-flag {
+    padding: var(--space-xs) var(--space-sm);
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-pill);
+    font-size: 0.7rem;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+.session-complete-form .joint-flag.selected {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+    color: var(--fg-inverse);
+}
+
+/* Periodization Modal */
+.block-option {
+    padding: var(--space-md);
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    margin-bottom: var(--space-sm);
+}
+.block-option:hover { border-color: var(--accent-primary); background: var(--bg-hover); }
+.block-option.selected { border-color: var(--accent-primary); background: rgba(239,68,68,0.1); }
+.block-option.current { border-color: var(--accent-success); background: rgba(34,197,94,0.1); }
+.block-option-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+.block-option-name { font-weight: 600; }
+.block-option-focus { font-size: 0.75rem; color: var(--fg-secondary); }
+.block-option-weeks { font-family: var(--font-mono); font-size: 0.7rem; color: var(--fg-muted); }
+
+/* Backup/Restore UI */
+.backup-list { max-height: 300px; overflow-y: auto; }
+.backup-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: var(--space-md); background: var(--bg-tertiary);
+    border: 1px solid var(--border-primary); border-radius: var(--radius-md);
+    margin-bottom: var(--space-sm);
+}
+.backup-info { flex: 1; }
+.backup-date { font-family: var(--font-mono); font-weight: 600; }
+.backup-meta { font-size: 0.7rem; color: var(--fg-muted); margin-top: 2px; }
+
+/* ========================================
+   ERROR FALLBACK & UPDATE TOAST
+   ======================================== */
+.error-fallback {
+    animation: fadeIn 0.3s ease;
+}
+@keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+#updateToast {
+    animation: slideUp 0.3s ease;
+}
+@keyframes slideUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* ========================================
    PRINT STYLES
    ======================================== */
 @media print {
     .header, .bottom-nav, .modal-overlay, .fab, .wake-lock-indicator,
-    .exercise-actions, .exercise-rest-btn, .workout-actions, .workout-header { display: none !important; }
+    .exercise-actions, .exercise-rest-btn, .workout-actions, .workout-header,
+    .error-fallback, #updateToast, .rescue-btn { display: none !important; }
     .main { padding: 0; padding-bottom: 0; }
     .exercise-card { break-inside: avoid; }
     .exercise-detail-panel { display: block !important; }

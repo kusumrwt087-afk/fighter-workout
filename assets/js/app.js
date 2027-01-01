@@ -4,6 +4,12 @@
  */
 
 // ========================================
+// STORAGE VERSION & SCHEMA
+// ========================================
+const STORAGE_VERSION = 3;
+const STORAGE_PREFIX = 'fighter_';
+
+// ========================================
 // STATE MANAGEMENT
 // ========================================
 const State = {
@@ -16,19 +22,38 @@ const State = {
     completedExercises: new Set(), // "week_day_exerciseId"
     completedDays: new Set(),      // "week_day"
     exerciseLogs: new Map(),       // "week_day_exerciseId" -> [{reps, weight, rpe, timestamp, setNum}]
-    sessionHistory: [],            // [{week, day, date, duration, exercises: [...]}]
+    sessionHistory: [],            // [{week, day, date, duration, exercises: [...], sessionRPE, jointFlags, notes}]
 
-    // New: Bodyweight tracking
+    // Bodyweight tracking
     bodyweightLogs: new Map(),     // date (ISO) -> {weight, timestamp, unit}
-    // New: Pain/Injury tracking
+    // Pain/Injury tracking
     painLogs: new Map(),           // date (ISO) -> [{joint, severity, notes, timestamp}]
-    // New: Daily Readiness Check-in
+    // Daily Readiness Check-in
     readinessLogs: new Map(),      // date (ISO) -> {sleepHours, sleepQuality, soreness, energy, mood, timestamp}
+
+    // Periodization (NEW v3)
+    periodization: {
+        currentBlock: 1,           // 1=Base, 2=Power, 3=Peak, 4=Deload
+        currentWeekInBlock: 1,     // 1-4
+        blockHistory: [],          // [{block, week, startDate, endDate, completed, notes}]
+        autoDeloadEnabled: true,
+        progressionMode: 'auto'    // 'auto' | 'manual'
+    },
+
+    // Adherence & Habit (NEW v3)
+    adherence: {
+        weeklyTargetSessions: 4,   // 4/6 training days
+        minEffectiveDose: true,
+        streakType: 'weekly',      // 'daily' | 'weekly' | 'flexible'
+        currentWeekSessions: 0,
+        weekStartDate: null,
+        rescueWorkoutsCompleted: 0
+    },
 
     // Workout mode state
     workoutMode: {
         active: false,
-        exerciseQueue: [], // Flattened list of {exercise, sectionId, dayIndex, week}
+        exerciseQueue: [],
         currentIndex: 0,
         currentSet: 1,
         targetSets: 0,
@@ -43,9 +68,9 @@ const State = {
         targetDuration: 0,
         remaining: 0,
         isRunning: false,
-        type: 'rest', // 'rest' | 'rounds' | 'emom' | 'intervals'
+        type: 'rest',
         config: {},
-        roundState: { current: 0, total: 0, phase: 'work' }, // 'work' | 'rest'
+        roundState: { current: 0, total: 0, phase: 'work' },
         onTick: null,
         onPhaseChange: null,
         onComplete: null
@@ -57,19 +82,286 @@ const State = {
         soundEnabled: true,
         vibrationEnabled: true,
         wakeLockEnabled: true,
-        startDate: '2027-01-01', // Default to today
+        startDate: '2027-01-01',
         theme: 'dark',
-        // New features
         dailyReminderEnabled: false,
         dailyReminderTime: '07:00',
         showReadinessCheckin: true,
-        bodyweightUnit: 'kg' // 'kg' or 'lbs'
+        bodyweightUnit: 'kg',
+        // NEW v3
+        autoDeloadEnabled: true,
+        weeklyTargetSessions: 4,
+        showBlockProgress: true
     },
 
     // UI State
-    currentView: 'today', // 'today' | 'calendar' | 'workout' | 'history' | 'settings'
-    lastViewBeforeWorkout: 'today'
+    currentView: 'today',
+    lastViewBeforeWorkout: 'today',
+
+    // Error boundary
+    initError: null
 };
+
+// ========================================
+// STORAGE MANAGER (IndexedDB + localStorage)
+// ========================================
+const StorageManager = {
+    dbName: 'FighterWorkoutDB',
+    dbVersion: STORAGE_VERSION,
+    db: null,
+
+    async init() {
+        if (typeof indexedDB === 'undefined') {
+            console.warn('[Storage] IndexedDB not available, using localStorage fallback');
+            return false;
+        }
+        return new Promise((resolve) => {
+            const request = indexedDB.open(this.dbName, this.dbVersion);
+            request.onerror = () => {
+                console.warn('[Storage] IndexedDB open failed:', request.error);
+                resolve(false);
+            };
+            request.onsuccess = () => {
+                this.db = request.result;
+                console.log('[Storage] IndexedDB ready');
+                resolve(true);
+            };
+            request.onupgradeneeded = (event) => {
+                const db = event.target.result;
+                if (!db.objectStoreNames.contains('state')) {
+                    db.createObjectStore('state', { keyPath: 'key' });
+                }
+                if (!db.objectStoreNames.contains('backups')) {
+                    const backupStore = db.createObjectStore('backups', { keyPath: 'timestamp' });
+                    backupStore.createIndex('version', 'version', { unique: false });
+                }
+            };
+        });
+    },
+
+    async save(key, value) {
+        const prefixedKey = STORAGE_PREFIX + key;
+        const data = { key: prefixedKey, value, timestamp: Date.now(), version: STORAGE_VERSION };
+
+        // Try IndexedDB first
+        if (this.db) {
+            try {
+                await this._idbPut('state', data);
+                return;
+            } catch (e) {
+                console.warn('[Storage] IndexedDB save failed, falling back to localStorage:', e);
+            }
+        }
+
+        // Fallback to localStorage
+        try {
+            localStorage.setItem(prefixedKey, JSON.stringify(value));
+        } catch (e) {
+            console.error('[Storage] localStorage save failed:', e);
+        }
+    },
+
+    async load(key, defaultValue = null) {
+        const prefixedKey = STORAGE_PREFIX + key;
+
+        // Try IndexedDB first
+        if (this.db) {
+            try {
+                const result = await this._idbGet('state', prefixedKey);
+                if (result) return result.value;
+            } catch (e) {
+                console.warn('[Storage] IndexedDB load failed, falling back to localStorage:', e);
+            }
+        }
+
+        // Fallback to localStorage
+        try {
+            const item = localStorage.getItem(prefixedKey);
+            return item ? JSON.parse(item) : defaultValue;
+        } catch (e) {
+            console.warn('[Storage] localStorage load failed:', e);
+            return defaultValue;
+        }
+    },
+
+    async _idbPut(storeName, data) {
+        return new Promise((resolve, reject) => {
+            const tx = this.db.transaction(storeName, 'readwrite');
+            const store = tx.objectStore(storeName);
+            const request = store.put(data);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    },
+
+    async _idbGet(storeName, key) {
+        return new Promise((resolve, reject) => {
+            const tx = this.db.transaction(storeName, 'readonly');
+            const store = tx.objectStore(storeName);
+            const request = store.get(key);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    },
+
+    async getAllKeys() {
+        if (!this.db) {
+            return Object.keys(localStorage).filter(k => k.startsWith(STORAGE_PREFIX));
+        }
+        return new Promise((resolve, reject) => {
+            const tx = this.db.transaction('state', 'readonly');
+            const store = tx.objectStore('state');
+            const request = store.getAllKeys();
+            request.onsuccess = () => resolve(request.result.map(k => k.replace(STORAGE_PREFIX, '')));
+            request.onerror = () => reject(request.error);
+        });
+    },
+
+    async createBackup() {
+        const state = await this.exportFullState();
+        const backup = {
+            timestamp: Date.now(),
+            version: STORAGE_VERSION,
+            state
+        };
+        if (this.db) {
+            await this._idbPut('backups', backup);
+        } else {
+            localStorage.setItem(STORAGE_PREFIX + 'backup_' + backup.timestamp, JSON.stringify(backup));
+        }
+        // Clean old backups (keep last 4)
+        await this._cleanOldBackups();
+        return backup;
+    },
+
+    async _cleanOldBackups() {
+        if (!this.db) return;
+        const tx = this.db.transaction('backups', 'readonly');
+        const store = tx.objectStore('backups');
+        const request = store.getAll();
+        request.onsuccess = () => {
+            const backups = request.result.sort((a, b) => b.timestamp - a.timestamp);
+            if (backups.length > 4) {
+                const deleteTx = this.db.transaction('backups', 'readwrite');
+                const deleteStore = deleteTx.objectStore('backups');
+                backups.slice(4).forEach(b => deleteStore.delete(b.timestamp));
+            }
+        };
+    },
+
+    async listBackups() {
+        if (!this.db) {
+            const backups = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key?.startsWith(STORAGE_PREFIX + 'backup_')) {
+                    try {
+                        backups.push(JSON.parse(localStorage.getItem(key)));
+                    } catch {}
+                }
+            }
+            return backups.sort((a, b) => b.timestamp - a.timestamp);
+        }
+        return new Promise((resolve, reject) => {
+            const tx = this.db.transaction('backups', 'readonly');
+            const store = tx.objectStore('backups');
+            const request = store.getAll();
+            request.onsuccess = () => resolve(request.result.sort((a, b) => b.timestamp - a.timestamp));
+            request.onerror = () => reject(request.error);
+        });
+    },
+
+    async exportFullState() {
+        const keys = await this.getAllKeys();
+        const state = {};
+        for (const key of keys) {
+            state[key] = await this.load(key);
+        }
+        return state;
+    },
+
+    async importFullState(state) {
+        for (const [key, value] of Object.entries(state)) {
+            await this.save(key, value);
+        }
+    }
+};
+
+// Migration functions (v1 -> v2 -> v3)
+const migrations = {
+    2: (state) => {
+        // v2: Add periodization and adherence
+        if (!state.periodization) {
+            state.periodization = {
+                currentBlock: 1,
+                currentWeekInBlock: 1,
+                blockHistory: [],
+                autoDeloadEnabled: true,
+                progressionMode: 'auto'
+            };
+        }
+        if (!state.adherence) {
+            state.adherence = {
+                weeklyTargetSessions: 4,
+                minEffectiveDose: true,
+                streakType: 'weekly',
+                currentWeekSessions: 0,
+                weekStartDate: null,
+                rescueWorkoutsCompleted: 0
+            };
+        }
+        // Enrich sessionHistory with new fields if missing
+        if (state.sessionHistory) {
+            state.sessionHistory = state.sessionHistory.map(s => ({
+                ...s,
+                sessionRPE: s.sessionRPE ?? null,
+                jointFlags: s.jointFlags ?? [],
+                notes: s.notes ?? ''
+            }));
+        }
+        // Add new settings
+        if (state.settings) {
+            state.settings.autoDeloadEnabled = state.settings.autoDeloadEnabled ?? true;
+            state.settings.weeklyTargetSessions = state.settings.weeklyTargetSessions ?? 4;
+            state.settings.showBlockProgress = state.settings.showBlockProgress ?? true;
+        }
+        return state;
+    },
+    3: (state) => {
+        // v3: Ensure blockHistory structure, add deviceId for sync
+        if (!state.deviceId) {
+            state.deviceId = 'device_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+        }
+        // Ensure blockHistory has proper structure
+        if (state.periodization?.blockHistory) {
+            state.periodization.blockHistory = state.periodization.blockHistory.map(b => ({
+                block: b.block ?? 1,
+                week: b.week ?? 1,
+                startDate: b.startDate ?? null,
+                endDate: b.endDate ?? null,
+                completed: b.completed ?? false,
+                notes: b.notes ?? ''
+            }));
+        }
+        return state;
+    }
+};
+
+async function migrateState(state) {
+    let currentVersion = state.schemaVersion || 1;
+    while (currentVersion < STORAGE_VERSION) {
+        const nextVersion = currentVersion + 1;
+        if (migrations[nextVersion]) {
+            console.log(`[Migration] Running v${currentVersion} -> v${nextVersion}`);
+            state = migrations[nextVersion](state);
+            currentVersion = nextVersion;
+        } else {
+            break;
+        }
+    }
+    state.schemaVersion = STORAGE_VERSION;
+    return state;
+}
 
 // ========================================
 // DOM CACHING (populated in init)
@@ -193,22 +485,31 @@ function generateId(prefix = 'id') {
     return `${prefix}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 }
 
+// ========================================
+// STORAGE WRAPPERS (backward compatible)
+// ========================================
 function saveToStorage(key, data) {
-    try {
-        localStorage.setItem(`fighter_${key}`, JSON.stringify(data));
-    } catch (e) {
-        console.warn('Storage save failed:', e);
-    }
+    // Sync call for backward compatibility - fire and forget
+    StorageManager.save(key, data).catch(() => {});
 }
 
 function loadFromStorage(key, defaultValue = null) {
+    // Sync wrapper - returns default immediately, actual load is async
+    // For sync callers, we check localStorage directly as fallback
     try {
         const item = localStorage.getItem(`fighter_${key}`);
-        return item ? JSON.parse(item) : defaultValue;
-    } catch (e) {
-        console.warn('Storage load failed:', e);
-        return defaultValue;
-    }
+        if (item) return JSON.parse(item);
+    } catch {}
+    return defaultValue;
+}
+
+// Async versions for new code
+async function saveToStorageAsync(key, data) {
+    await StorageManager.save(key, data);
+}
+
+async function loadFromStorageAsync(key, defaultValue = null) {
+    return await StorageManager.load(key, defaultValue);
 }
 
 function prefersReducedMotion() {
@@ -787,22 +1088,62 @@ function renderTodayView() {
         `;
     }
 
+    // Periodization info
+    const blockConfig = getBlockConfig(State.periodization.currentBlock);
+    const weekInBlock = State.periodization.currentWeekInBlock;
+    const blockProgressPct = Math.round((weekInBlock / 4) * 100);
+
+    // Weekly consistency
+    const consistency = checkWeeklyConsistency();
+    const consistencyCircumference = 2 * Math.PI * 24;
+    const consistencyOffset = consistencyCircumference * (1 - consistency.percentage / 100);
+
+    // Apply readiness scaling to day plan
+    let displayDay = day;
+    if (readiness) {
+        const total = readiness.sleepQuality + (11 - readiness.soreness) + readiness.energy + readiness.mood;
+        const avg = Math.round(total / 4 * 10) / 10;
+        displayDay = applyReadinessScaling(day, avg);
+    }
+
     main.innerHTML = `
         <header class="day-header">
             <div class="day-title-group">
-                <span class="day-badge">Week ${State.currentWeek} • Day ${day.day}</span>
-                <h2 class="day-title">${day.focus}</h2>
-                <p class="day-focus">${day.estimatedDurationMinutes} min estimated</p>
+                <div style="display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; margin-bottom: var(--space-xs);">
+                    <span class="day-badge">Week ${State.currentWeek} • Day ${day.day}</span>
+                    <span class="block-badge block-${State.periodization.currentBlock}">${blockConfig.name}</span>
+                </div>
+                <h2 class="day-title">${displayDay.focus}</h2>
+                <p class="day-focus">${displayDay.estimatedDurationMinutes} min estimated</p>
+
+                <!-- Block Progress -->
+                ${State.settings.showBlockProgress ? `
+                <div class="block-progress" style="margin-top: var(--space-sm);">
+                    <div class="block-progress-bar">
+                        <div class="block-progress-fill block-${State.periodization.currentBlock}" style="width: ${blockProgressPct}%;"></div>
+                    </div>
+                    <span class="block-progress-text">Week ${weekInBlock}/4</span>
+                </div>
+                ` : ''}
             </div>
             <div class="day-meta">
                 <div class="meta-item"><span>📅</span><strong>${getDayDate(State.currentWeek, State.currentDayIndex)}</strong></div>
                 <div class="meta-item"><span>✅</span><strong>${completedExercises}/${totalExercises}</strong> exercises</div>
                 ${dayCompleted ? '<span class="day-complete-badge">✅ Day Complete</span>' : ''}
+
+                <!-- Weekly Consistency Ring -->
+                <div class="consistency-ring" title="Weekly consistency: ${consistency.completed}/${consistency.target} sessions">
+                    <svg class="consistency-svg" width="56" height="56" viewBox="0 0 56 56">
+                        <circle class="consistency-bg" cx="28" cy="28" r="24"></circle>
+                        <circle class="consistency-fill" cx="28" cy="28" r="24" id="consistencyCircle" style="stroke-dashoffset: ${consistencyOffset};"></div>
+                    </svg>
+                    <span class="consistency-text">${consistency.completed}/${consistency.target}</span>
+                </div>
             </div>
             ${readinessHtml}
         </header>
 
-        ${day.sections.map(section => renderSection(section)).join('')}
+        ${displayDay.sections.map(section => renderSection(section)).join('')}
 
         ${!dayCompleted ? `
             <button class="btn btn-primary btn-lg btn-full complete-day-btn" id="completeDayBtn" style="margin-top: var(--space-lg);">
@@ -816,6 +1157,7 @@ function renderTodayView() {
             <button class="btn btn-secondary" id="quickPainLog" style="flex: 1; min-width: 140px;">🩹 Pain Log</button>
             <button class="btn btn-secondary" id="quickSubstitutions" style="flex: 1; min-width: 140px;">🔄 Substitutions</button>
             <button class="btn btn-secondary" id="quickWeeklySummary" style="flex: 1; min-width: 140px;">📊 Week Summary</button>
+            <button class="btn rescue-btn" id="quickRescue" style="flex: 1; min-width: 140px;">🚑 Rescue (10min)</button>
         </div>
     `;
 
@@ -829,6 +1171,7 @@ function renderTodayView() {
     $('#quickPainLog')?.addEventListener('click', openPainLogModal);
     $('#quickSubstitutions')?.addEventListener('click', openSubstitutionsModal);
     $('#quickWeeklySummary')?.addEventListener('click', () => showWeeklySummary(State.currentWeek));
+    $('#quickRescue')?.addEventListener('click', () => showRescueWorkoutModal());
 
     // Auto-celebrate if all exercises done
     if (completedExercises === totalExercises && totalExercises > 0 && !dayCompleted) {
@@ -2948,9 +3291,423 @@ function handleKeydown(e) {
 }
 
 // ========================================
+// PERIODIZATION ENGINE
+// ========================================
+function initializePeriodization() {
+    const startDate = State.settings.startDate || '2027-01-01';
+    const today = getISODate(new Date());
+    const totalDays = daysBetween(startDate, today);
+    const totalWeeks = Math.max(1, Math.floor(totalDays / 7) + 1);
+
+    // Calculate current block (1-4) and week in block (1-4)
+    // Block 1: weeks 1-4, Block 2: weeks 5-8, Block 3: weeks 9-12, Block 4: week 13 (deload)
+    const blockNum = Math.min(4, Math.ceil(totalWeeks / 4));
+    const weekInBlock = ((totalWeeks - 1) % 4) + 1;
+
+    State.periodization.currentBlock = blockNum;
+    State.periodization.currentWeekInBlock = weekInBlock;
+
+    // Initialize weekStartDate for adherence tracking
+    if (!State.adherence.weekStartDate) {
+        const weekStart = addDays(startDate, (State.currentWeek - 1) * 7);
+        State.adherence.weekStartDate = weekStart;
+    }
+
+    // Initialize blockHistory if empty
+    if (State.periodization.blockHistory.length === 0 && totalWeeks > 0) {
+        for (let b = 1; b <= blockNum; b++) {
+            const blockStartWeek = (b - 1) * 4 + 1;
+            const blockEndWeek = Math.min(b * 4, totalWeeks);
+            const blockStartDate = addDays(startDate, (blockStartWeek - 1) * 7);
+            const blockEndDate = addDays(startDate, blockEndWeek * 7 - 1);
+            State.periodization.blockHistory.push({
+                block: b,
+                week: blockStartWeek,
+                startDate: blockStartDate,
+                endDate: blockEndDate,
+                completed: b < blockNum,
+                notes: ''
+            });
+        }
+    }
+}
+
+function getBlockConfig(block) {
+    const configs = {
+        1: { name: 'Base Conditioning', focus: 'Volume & Technique', color: '#3b82f6', volumeMult: 1.0, intensityMult: 0.8 },
+        2: { name: 'Fight Power/Speed', focus: 'Explosive Power', color: '#f97316', volumeMult: 0.9, intensityMult: 1.1 },
+        3: { name: 'Peak/Taper', focus: 'Sharpening', color: '#a855f7', volumeMult: 0.7, intensityMult: 1.2 },
+        4: { name: 'Deload/Recovery', focus: 'Recovery & Test', color: '#22c55e', volumeMult: 0.5, intensityMult: 0.9 }
+    };
+    return configs[block] || configs[1];
+}
+
+function scaleExerciseForBlock(exercise, block) {
+    const config = getBlockConfig(block);
+    const scaled = { ...exercise };
+
+    // Parse sets (e.g., "4 × 6–8 reps" -> 4)
+    const setsMatch = exercise.sets.match(/^(\d+)\s*[×x]/);
+    if (setsMatch) {
+        const baseSets = parseInt(setsMatch[1], 10);
+        const newSets = Math.max(1, Math.round(baseSets * config.volumeMult));
+        scaled.sets = exercise.sets.replace(/^\d+/, newSets.toString());
+    }
+
+    // For deload block, add note
+    if (block === 4) {
+        scaled.notes = (scaled.notes ? scaled.notes + ' | ' : '') + '🔄 DELLOAD: 50% volume, perfect form, same weight';
+    }
+
+    return scaled;
+}
+
+function getDayPlanForBlock(dayIndex, block) {
+    if (!State.program) return null;
+    const day = State.program.schedule[dayIndex];
+    if (!day || day.isRestDay) return day;
+
+    const config = getBlockConfig(block);
+    return {
+        ...day,
+        sections: day.sections.map(section => ({
+            ...section,
+            exercises: section.exercises.map(ex => scaleExerciseForBlock(ex, block))
+        }))
+    };
+}
+
+// Readiness-based auto-scaling
+function applyReadinessScaling(dayPlan, readinessScore) {
+    if (!dayPlan || dayPlan.isRestDay) return dayPlan;
+
+    let volumeMult = 1.0;
+    let intensityMult = 1.0;
+    let notes = [];
+
+    if (readinessScore < 4) {        // Low
+        volumeMult = 0.7;
+        intensityMult = 0.8;
+        notes.push('🛑 Low readiness: -30% volume, -20% intensity, added mobility');
+    } else if (readinessScore < 6) { // Moderate
+        volumeMult = 0.85;
+        intensityMult = 0.9;
+        notes.push('⚠️ Moderate readiness: -15% volume, focus on technique');
+    } else if (readinessScore >= 8) { // Primed
+        volumeMult = 1.1;
+        intensityMult = 1.05;
+        notes.push('🔥 Primed: +10% volume, optional challenge set on main lifts');
+    }
+
+    if (volumeMult === 1.0 && intensityMult === 1.0) return dayPlan;
+
+    return {
+        ...dayPlan,
+        sections: dayPlan.sections.map(section => ({
+            ...section,
+            exercises: section.exercises.map(ex => {
+                const scaled = { ...ex };
+                const setsMatch = ex.sets.match(/^(\d+)\s*[×x]/);
+                if (setsMatch) {
+                    const baseSets = parseInt(setsMatch[1], 10);
+                    const newSets = Math.max(1, Math.round(baseSets * volumeMult));
+                    scaled.sets = ex.sets.replace(/^\d+/, newSets.toString());
+                }
+                scaled.readinessNote = notes.join('; ');
+                return scaled;
+            })
+        }))
+    };
+}
+
+// Periodization controls
+function advanceBlock(action) {
+    // action: 'repeat' | 'advance' | 'deload'
+    const currentBlock = State.periodization.currentBlock;
+    let newBlock = currentBlock;
+
+    if (action === 'advance' && currentBlock < 4) newBlock = currentBlock + 1;
+    else if (action === 'deload') newBlock = 4;
+    else if (action === 'repeat') newBlock = currentBlock;
+
+    State.periodization.currentBlock = newBlock;
+    State.periodization.currentWeekInBlock = 1;
+
+    // Add to history
+    const startDate = State.settings.startDate || '2027-01-01';
+    const weekStart = (newBlock - 1) * 4 + 1;
+    const blockStartDate = addDays(startDate, (weekStart - 1) * 7);
+    const blockEndDate = addDays(startDate, weekStart * 7 + 2); // 3 weeks + buffer
+
+    State.periodization.blockHistory.push({
+        block: newBlock,
+        week: weekStart,
+        startDate: blockStartDate,
+        endDate: blockEndDate,
+        completed: false,
+        notes: `Started via ${action}`
+    });
+
+    saveToStorage('periodization', State.periodization);
+    renderMainContent();
+    return getBlockConfig(newBlock);
+}
+
+// ========================================
+// ADHERENCE SYSTEM
+// ========================================
+function checkWeeklyConsistency() {
+    const startDate = State.settings.startDate || '2027-01-01';
+    const today = getISODate(new Date());
+    const weekStartDate = State.adherence.weekStartDate || addDays(startDate, (State.currentWeek - 1) * 7);
+
+    // Check if we're in a new week
+    const daysSinceWeekStart = daysBetween(weekStartDate, today);
+    if (daysSinceWeekStart >= 7) {
+        // New week - reset counter
+        State.adherence.currentWeekSessions = 0;
+        State.adherence.weekStartDate = addDays(weekStartDate, 7);
+        saveToStorage('adherence', State.adherence);
+    }
+
+    // Count completed sessions this week
+    let sessions = 0;
+    for (let i = 0; i < 7; i++) {
+        const dayKey = `w${State.currentWeek}_d${i}`;
+        if (State.completedDays.has(dayKey)) sessions++;
+    }
+    State.adherence.currentWeekSessions = sessions;
+    saveToStorage('adherence', State.adherence);
+
+    return {
+        completed: sessions,
+        target: State.adherence.weeklyTargetSessions,
+        percentage: Math.round((sessions / State.adherence.weeklyTargetSessions) * 100)
+    };
+}
+
+function logRestDay(reason) {
+    const today = getISODate(new Date());
+    const { week, dayIndex } = getCurrentWeekAndDay();
+    const dayKey = `w${week}_d${dayIndex}`;
+
+    // Mark as completed with rest reason
+    State.completedDays.add(dayKey + '_rest_' + reason);
+    saveToStorage('completedDays', [...State.completedDays]);
+
+    // Count toward weekly consistency if planned
+    if (reason === 'planned' || reason === 'low_readiness') {
+        State.adherence.currentWeekSessions++;
+        saveToStorage('adherence', State.adherence);
+    }
+
+    updateDayTabs();
+    renderMainContent();
+}
+
+function getRescueWorkout(type = 'full') {
+    const workouts = {
+        upper: {
+            name: 'Upper Rescue (10 min)',
+            estimatedDurationMinutes: 10,
+            sections: [{
+                id: 'rescue_upper',
+                name: 'Upper Body Rescue',
+                icon: '🚑',
+                durationMinutes: 10,
+                exercises: [
+                    { id: 'r1', name: 'Push-Ups', sets: '2 × max reps', restSeconds: 60, muscleGroup: 'Chest/Shoulders/Triceps', description: 'Standard or incline. Stop 2 reps shy of failure.' },
+                    { id: 'r2', name: 'Band Pull-Aparts', sets: '2 × 15', restSeconds: 30, muscleGroup: 'Rear Delts/Rhomboids', description: 'Band or towel. Pinch shoulder blades.' },
+                    { id: 'r3', name: 'Plank Shoulder Taps', sets: '2 × 20 total', restSeconds: 30, muscleGroup: 'Core/Shoulders', description: 'Plank position, tap opposite shoulder. Anti-rotation.' }
+                ]
+            }]
+        },
+        lower: {
+            name: 'Lower Rescue (10 min)',
+            estimatedDurationMinutes: 10,
+            sections: [{
+                id: 'rescue_lower',
+                name: 'Lower Body Rescue',
+                icon: '🚑',
+                durationMinutes: 10,
+                exercises: [
+                    { id: 'r1', name: 'Bodyweight Split Squats', sets: '2 × 10/leg', restSeconds: 60, muscleGroup: 'Quads/Glutes', description: 'Rear foot on floor (easier). Knee over toes.' },
+                    { id: 'r2', name: 'Glute Bridges', sets: '2 × 15', restSeconds: 30, muscleGroup: 'Glutes', description: 'Squeeze at top. 2 sec hold.' },
+                    { id: 'r3', name: 'Single-Leg Calf Raises', sets: '2 × 15/leg', restSeconds: 30, muscleGroup: 'Calves', description: 'Full stretch, explode up.' }
+                ]
+            }]
+        },
+        core: {
+            name: 'Core + Mobility (10 min)',
+            estimatedDurationMinutes: 10,
+            sections: [{
+                id: 'rescue_core',
+                name: 'Core + Mobility',
+                icon: '🚑',
+                durationMinutes: 10,
+                exercises: [
+                    { id: 'r1', name: 'Dead Bug', sets: '2 × 10 total', restSeconds: 30, muscleGroup: 'Core', description: 'Back flat, opposite arm/leg. Exhale on extension.' },
+                    { id: 'r2', name: 'Bird Dog', sets: '2 × 10 total', restSeconds: 30, muscleGroup: 'Core/Back', description: 'All fours, opposite arm/leg. Hips level.' },
+                    { id: 'r3', name: 'Cat-Camel + Child\'s Pose', sets: '2 × 30 sec each', restSeconds: 15, muscleGroup: 'Spine/Hips', description: 'Flow between positions. Breathe.' }
+                ]
+            }]
+        },
+        full: {
+            name: 'Full Body Rescue (10 min)',
+            estimatedDurationMinutes: 10,
+            sections: [{
+                id: 'rescue_full',
+                name: 'Full Body Rescue',
+                icon: '🚑',
+                durationMinutes: 10,
+                exercises: [
+                    { id: 'r1', name: 'Incline Push-Ups', sets: '2 × 8-10', restSeconds: 45, muscleGroup: 'Upper Push', description: 'Hands on bench/chair. Perfect form.' },
+                    { id: 'r2', name: 'Bodyweight Rows', sets: '2 × 10', restSeconds: 45, muscleGroup: 'Upper Pull', description: 'Under table or low bar. Chest to bar.' },
+                    { id: 'r3', name: 'Split Squats', sets: '2 × 8/leg', restSeconds: 45, muscleGroup: 'Lower', description: 'Rear foot down. Control down.' },
+                    { id: 'r4', name: 'Plank', sets: '2 × 30 sec', restSeconds: 30, muscleGroup: 'Core', description: 'Hard style: glutes squeezed, abs braced.' }
+                ]
+            }]
+        }
+    };
+
+    return workouts[type] || workouts.full;
+}
+
+// ========================================
+// ERROR BOUNDARY & FALLBACK UI
+// ========================================
+function showErrorFallback(error) {
+    const main = $('#mainContent');
+    if (!main) return;
+
+    main.innerHTML = `
+        <div class="error-fallback" style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 60vh; padding: var(--space-xl); text-align: center;">
+            <div class="error-icon" style="font-size: 4rem; margin-bottom: var(--space-lg);">🛠️</div>
+            <h2 class="error-title" style="margin-bottom: var(--space-md); color: var(--accent-primary);">Something went wrong</h2>
+            <p class="error-message" style="color: var(--fg-secondary); margin-bottom: var(--space-lg); max-width: 400px;">
+                The app failed to initialize. This is usually a temporary issue.
+            </p>
+            <details style="margin-bottom: var(--space-lg); text-align: left; color: var(--fg-muted); font-size: 0.8rem; max-width: 400px;">
+                <summary style="cursor: pointer; color: var(--fg-secondary);">Error details (tap to expand)</summary>
+                <pre style="margin-top: var(--space-sm); padding: var(--space-md); background: var(--bg-tertiary); border-radius: var(--radius-md); overflow-x: auto; white-space: pre-wrap;">${error?.message || 'Unknown error'}\n${error?.stack || ''}</pre>
+            </details>
+            <div style="display: flex; gap: var(--space-md); flex-wrap: wrap; justify-content: center;">
+                <button class="btn btn-primary btn-lg" id="retryInitBtn">🔄 Retry</button>
+                <button class="btn btn-secondary btn-lg" id="clearDataBtn">🗑️ Clear Data & Restart</button>
+            </div>
+            <p style="margin-top: var(--space-lg); font-size: 0.75rem; color: var(--fg-muted);">
+                Your workout data is stored safely in IndexedDB/localStorage and will not be lost.
+            </p>
+        </div>
+    `;
+
+    $('#retryInitBtn')?.addEventListener('click', () => {
+        location.reload();
+    });
+
+    $('#clearDataBtn')?.addEventListener('click', async () => {
+        if (confirm('This will clear ALL local data and restart fresh. Are you sure?')) {
+            localStorage.clear();
+            if (StorageManager.db) {
+                // Clear IndexedDB
+                const db = StorageManager.db;
+                const tx = db.transaction(['state', 'backups'], 'readwrite');
+                tx.objectStore('state').clear();
+                tx.objectStore('backups').clear();
+            }
+            location.reload();
+        }
+    });
+}
+
+// ========================================
+// SERVICE WORKER UPDATE LISTENER
+// ========================================
+function setupSWUpdateListener() {
+    if (!('serviceWorker' in navigator)) return;
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+        // Controller changed - new SW active
+        showUpdateToast();
+    });
+
+    // Listen for messages from SW
+    navigator.serviceWorker.addEventListener('message', (event) => {
+        if (event.data?.type === 'update-available') {
+            showUpdateToast();
+        }
+    });
+
+    // Check for updates periodically
+    setInterval(() => {
+        navigator.serviceWorker.register('sw.js', { scope: './' })
+            .then(reg => reg.update())
+            .catch(() => {});
+    }, 60 * 60 * 1000); // Every hour
+}
+
+function showUpdateToast() {
+    // Don't show if already visible
+    if ($('#updateToast')) return;
+
+    const toast = document.createElement('div');
+    toast.id = 'updateToast';
+    toast.style.cssText = `
+        position: fixed; bottom: 100px; left: var(--space-md); right: var(--space.md);
+        max-width: 400px; margin: 0 auto; z-index: 1000;
+        background: var(--bg-secondary); border: 1px solid var(--accent-primary);
+        border-radius: var(--radius-lg); padding: var(--space-md);
+        box-shadow: var(--shadow-lg), var(--shadow-glow);
+        animation: slideUp 0.3s ease;
+        display: flex; align-items: center; gap: var(--space-md); flex-wrap: wrap;
+    `;
+    toast.innerHTML = `
+        <span style="flex: 1; font-size: 0.9rem;">🔄 New version available</span>
+        <button class="btn btn-primary btn-sm" id="toastReloadBtn">Reload</button>
+        <button class="btn btn-secondary btn-sm" id="toastDismissBtn">Later</button>
+    `;
+    document.body.appendChild(toast);
+
+    $('#toastReloadBtn')?.addEventListener('click', () => {
+        navigator.serviceWorker.getRegistrations().then(regs => {
+            regs.forEach(reg => reg.unregister());
+        });
+        location.reload();
+    });
+
+    $('#toastDismissBtn')?.addEventListener('click', () => {
+        toast.remove();
+    });
+
+    // Auto-dismiss after 30 seconds
+    setTimeout(() => toast.remove(), 30000);
+}
+
+// Add slideUp animation
+const style = document.createElement('style');
+style.textContent = `
+@keyframes slideUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+`;
+document.head.appendChild(style);
+
+// ========================================
 // INITIALIZATION
 // ========================================
 async function init() {
+    // Error boundary: catch any init errors and show fallback UI
+    try {
+        await initCore();
+    } catch (error) {
+        console.error('[Init] Fatal error:', error);
+        State.initError = error;
+        showErrorFallback(error);
+    }
+}
+
+async function initCore() {
     // Cache DOM elements
     DOM.mainContent = $('#mainContent');
     DOM.dayNav = $('#dayNav');
@@ -2958,18 +3715,36 @@ async function init() {
     DOM.fabWorkout = $('#fabWorkout');
     DOM.wakeLockIndicator = $('#wakeLockIndicator');
 
-    // Load saved state
-    State.completedExercises = new Set(loadFromStorage('completedExercises', []));
-    State.completedDays = new Set(loadFromStorage('completedDays', []));
-    State.exerciseLogs = new Map(Object.entries(loadFromStorage('exerciseLogs', {})));
-    State.sessionHistory = loadFromStorage('sessionHistory', []);
-    State.settings = { ...State.settings, ...loadFromStorage('settings', {}) };
+    // Initialize StorageManager (IndexedDB)
+    await StorageManager.init();
+
+    // Load saved state with migration
+    const rawState = await StorageManager.exportFullState();
+    const migratedState = await migrateState(rawState);
+
+    // Apply migrated state to State object
+    State.completedExercises = new Set(migratedState.completedExercises || []);
+    State.completedDays = new Set(migratedState.completedDays || []);
+    State.exerciseLogs = new Map(Object.entries(migratedState.exerciseLogs || {}));
+    State.sessionHistory = migratedState.sessionHistory || [];
+    State.settings = { ...State.settings, ...(migratedState.settings || {}) };
     State.settings.reducedMotion = prefersReducedMotion();
 
     // Load new features state
-    State.bodyweightLogs = new Map(Object.entries(loadFromStorage('bodyweightLogs', {})));
-    State.painLogs = new Map(Object.entries(loadFromStorage('painLogs', {})));
-    State.readinessLogs = new Map(Object.entries(loadFromStorage('readinessLogs', {})));
+    State.bodyweightLogs = new Map(Object.entries(migratedState.bodyweightLogs || {}));
+    State.painLogs = new Map(Object.entries(migratedState.painLogs || {}));
+    State.readinessLogs = new Map(Object.entries(migratedState.readinessLogs || {}));
+
+    // Load v3 state
+    State.periodization = migratedState.periodization || State.periodization;
+    State.adherence = migratedState.adherence || State.adherence;
+    State.deviceId = migratedState.deviceId || ('device_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9));
+
+    // Save migrated state back if version changed
+    if (migratedState.schemaVersion !== (rawState.schemaVersion || 1)) {
+        await StorageManager.importFullState(migratedState);
+        console.log('[Migration] State migrated to v' + STORAGE_VERSION);
+    }
 
     // Load workout data
     try {
@@ -2988,6 +3763,9 @@ async function init() {
         return;
     }
 
+    // Initialize periodization (calculate current block/week)
+    initializePeriodization();
+
     // Determine starting day
     const { week, dayIndex } = getCurrentWeekAndDay();
     State.currentWeek = week;
@@ -2999,8 +3777,7 @@ async function init() {
     updateCurrentDateDisplay();
     updateProgressRing();
 
-    // Show pain check before first workout of the day? No, only when entering workout mode.
-    // But show safety reminder on first load
+    // Show safety reminder on first load
     const hasSeenSafety = localStorage.getItem('fighter_safety_seen');
     if (!hasSeenSafety) {
         setTimeout(() => {
@@ -3009,11 +3786,14 @@ async function init() {
         }, 1000);
     }
 
-    // New: Check and show daily readiness check-in
+    // Check and show daily readiness check-in
     checkAndShowReadiness();
 
-    // New: Check for program completion
+    // Check for program completion
     setTimeout(() => checkProgramCompletion(), 2000);
+
+    // Setup SW update listener
+    setupSWUpdateListener();
 
     renderMainContent();
 

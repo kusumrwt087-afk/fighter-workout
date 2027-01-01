@@ -1,7 +1,7 @@
 {
     "name": "Fighter Workout System",
     "short_name": "Fighter Workout",
-    "description": "7-day fighter-style workout program for returning athletes. Knee-safe, date-wise, offline-capable.",
+    "description": "Periodized fighter-style training system with adaptive readiness, 12+ month progression. Knee-safe, offline-capable PWA.",
     "start_url": "./index.html",
     "display": "standalone",
     "background_color": "#0a0a0b",
@@ -32,6 +32,14 @@
             "description": "View your workout history and progress",
             "url": "./index.html#history",
             "icons": [{ "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>" }]
+        },
+        {
+            "name": "Rescue Workout",
+            "short_name": "Rescue",
+            "description": "10-min minimum effective dose workout",
+            "url": "./index.html#rescue",
+            "icons": [{ "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚑</text></svg>" }]
         }
-    ]
+    ],
+    "version": "3.1.0"
 }
