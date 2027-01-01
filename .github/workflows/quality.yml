@@ -1,0 +1,33 @@
+name: Quality Checks
+
+on:
+  push:
+    branches:
+      - main
+      - fix/comprehensive-audit-2027-01
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Static and program-data checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check application JavaScript syntax
+        run: node --check assets/js/app.js
+      - name: Check service-worker JavaScript syntax
+        run: node --check sw.js
+      - name: Validate workout JSON
+        run: node -e "JSON.parse(require('node:fs').readFileSync('assets/data/workout.json', 'utf8')); console.log('Workout JSON: valid')"
+      - name: Run smoke and regression tests
+        run: node --test tests/smoke.test.cjs
