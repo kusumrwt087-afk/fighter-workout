@@ -3915,24 +3915,21 @@ function showErrorFallback(error) {
 function setupSWUpdateListener() {
     if (!('serviceWorker' in navigator)) return;
 
+    let hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-        // Controller changed - new SW active
-        showUpdateToast();
+        if (hadController) showUpdateToast();
+        hadController = true;
     });
 
-    // Listen for messages from SW
-    navigator.serviceWorker.addEventListener('message', (event) => {
-        if (event.data?.type === 'update-available') {
-            showUpdateToast();
-        }
+    navigator.serviceWorker.addEventListener('message', event => {
+        if (event.data?.type === 'update-available') showUpdateToast();
     });
 
-    // Check for updates periodically
     setInterval(() => {
-        navigator.serviceWorker.register('sw.js', { scope: './' })
-            .then(reg => reg.update())
+        navigator.serviceWorker.getRegistration()
+            .then(registration => registration?.update())
             .catch(() => {});
-    }, 60 * 60 * 1000); // Every hour
+    }, 60 * 60 * 1000);
 }
 
 function showUpdateToast() {
@@ -3958,9 +3955,6 @@ function showUpdateToast() {
     document.body.appendChild(toast);
 
     $('#toastReloadBtn')?.addEventListener('click', () => {
-        navigator.serviceWorker.getRegistrations().then(regs => {
-            regs.forEach(reg => reg.unregister());
-        });
         location.reload();
     });
 
