@@ -2299,13 +2299,20 @@ function updateStorageInfo() {
 
 function exportProgress() {
     const data = {
-        version: 2,
+        version: 3,
+        schemaVersion: STORAGE_VERSION,
         exportedAt: new Date().toISOString(),
         settings: State.settings,
         completedDays: [...State.completedDays],
         completedExercises: [...State.completedExercises],
         exerciseLogs: Object.fromEntries(State.exerciseLogs),
-        sessionHistory: State.sessionHistory
+        sessionHistory: State.sessionHistory,
+        bodyweightLogs: Object.fromEntries(State.bodyweightLogs),
+        painLogs: Object.fromEntries(State.painLogs),
+        readinessLogs: Object.fromEntries(State.readinessLogs),
+        periodization: State.periodization,
+        adherence: State.adherence,
+        deviceId: State.deviceId || null
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -2313,40 +2320,65 @@ function exportProgress() {
     a.href = url;
     a.download = `fighter-workout-backup-${getISODate(new Date())}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function importProgress(e) {
-    const file = e.target.files[0];
+async function importProgress(e) {
+    const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-        try {
-            const data = JSON.parse(event.target.result);
-            if (data.version !== 2) throw new Error('Incompatible backup version');
-
-            State.settings = { ...State.settings, ...data.settings };
-            State.completedDays = new Set(data.completedDays || []);
-            State.completedExercises = new Set(data.completedExercises || []);
-            State.exerciseLogs = new Map(Object.entries(data.exerciseLogs || {}));
-            State.sessionHistory = data.sessionHistory || [];
-
-            saveToStorage('settings', State.settings);
-            saveToStorage('completedDays', [...State.completedDays]);
-            saveToStorage('completedExercises', [...State.completedExercises]);
-            saveToStorage('exerciseLogs', Object.fromEntries(State.exerciseLogs));
-
-            alert('Progress imported successfully!');
-            renderSettingsView();
-            renderTodayView();
-            updateProgressRing();
-            updateDayTabs();
-        } catch (err) {
-            alert('Import failed: ' + err.message);
+    try {
+        if (file.size > 10 * 1024 * 1024) throw new Error('Backup file is too large (10 MB limit).');
+        const data = JSON.parse(await file.text());
+        if (!data || typeof data !== 'object' || ![2, 3].includes(data.version)) {
+            throw new Error('Unsupported or invalid backup format.');
         }
-    };
-    reader.readAsText(file);
-    e.target.value = ''; // Allow re-importing same file
+        const asObject = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+        const asArray = value => Array.isArray(value) ? value : [];
+
+        const nextSettings = { ...State.settings, ...asObject(data.settings) };
+        const nextCompletedDays = asArray(data.completedDays);
+        const nextCompletedExercises = asArray(data.completedExercises);
+        const nextExerciseLogs = asObject(data.exerciseLogs);
+        const nextSessionHistory = asArray(data.sessionHistory);
+
+        // Persist first; update the in-memory state only after storage succeeds.
+        const imported = {
+            settings: nextSettings,
+            completedDays: nextCompletedDays,
+            completedExercises: nextCompletedExercises,
+            exerciseLogs: nextExerciseLogs,
+            sessionHistory: nextSessionHistory,
+            bodyweightLogs: asObject(data.bodyweightLogs),
+            painLogs: asObject(data.painLogs),
+            readinessLogs: asObject(data.readinessLogs),
+            periodization: data.periodization || State.periodization,
+            adherence: data.adherence || State.adherence,
+            deviceId: data.deviceId || State.deviceId
+        };
+        await StorageManager.importFullState(imported);
+
+        State.settings = nextSettings;
+        State.completedDays = new Set(nextCompletedDays);
+        State.completedExercises = new Set(nextCompletedExercises);
+        State.exerciseLogs = new Map(Object.entries(nextExerciseLogs));
+        State.sessionHistory = nextSessionHistory;
+        State.bodyweightLogs = new Map(Object.entries(imported.bodyweightLogs));
+        State.painLogs = new Map(Object.entries(imported.painLogs));
+        State.readinessLogs = new Map(Object.entries(imported.readinessLogs));
+        State.periodization = imported.periodization;
+        State.adherence = imported.adherence;
+        State.deviceId = imported.deviceId;
+
+        alert('Progress imported successfully!');
+        renderSettingsView();
+        renderTodayView();
+        updateProgressRing();
+        updateDayTabs();
+    } catch (err) {
+        alert('Import failed: ' + (err?.message || 'Invalid backup file.'));
+    } finally {
+        e.target.value = '';
+    }
 }
 
 function resetAllData() {
