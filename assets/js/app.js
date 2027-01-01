@@ -1445,7 +1445,7 @@ function attachExerciseListeners(day) {
     });
 
     // Programmed timers defined in workout.json.
-    $('.exercise-program-timer-btn').forEach(btn => {
+    $$('.exercise-program-timer-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const exercise = findExercise(State.currentDayIndex, btn.dataset.exerciseId);
@@ -1455,7 +1455,7 @@ function attachExerciseListeners(day) {
     });
 
     // Rest timer buttons.
-    $('.exercise-rest-btn:not(.exercise-program-timer-btn)').forEach(btn => {
+    $$('.exercise-rest-btn:not(.exercise-program-timer-btn)').forEach(btn => {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const seconds = parseInt(btn.dataset.restSeconds, 10);
