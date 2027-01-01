@@ -2554,56 +2554,109 @@ function exportProgress() {
 async function importProgress(e) {
     const file = e.target.files?.[0];
     if (!file) return;
+
     try {
         if (file.size > 10 * 1024 * 1024) throw new Error('Backup file is too large (10 MB limit).');
         const data = JSON.parse(await file.text());
-        if (!data || typeof data !== 'object' || ![2, 3].includes(data.version)) {
+        const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+        const requireRecord = (value, name) => {
+            if (!isRecord(value)) throw new Error(`Backup field "${name}" must be an object.`);
+            return value;
+        };
+        const optionalRecord = (value, name) => {
+            if (value === undefined || value === null) return {};
+            return requireRecord(value, name);
+        };
+        const requireStringArray = (value, name) => {
+            if (!Array.isArray(value) || !value.every(item => typeof item === 'string')) {
+                throw new Error(`Backup field "${name}" must be an array of strings.`);
+            }
+            return value;
+        };
+
+        if (!isRecord(data) || ![2, 3].includes(data.version)) {
             throw new Error('Unsupported or invalid backup format.');
         }
-        const asObject = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-        const asArray = value => Array.isArray(value) ? value : [];
+        const backupSettings = requireRecord(data.settings, 'settings');
+        const nextCompletedDays = requireStringArray(data.completedDays, 'completedDays');
+        const nextCompletedExercises = requireStringArray(data.completedExercises, 'completedExercises');
+        const nextSessionHistory = Array.isArray(data.sessionHistory) ? data.sessionHistory : null;
+        if (!nextSessionHistory) throw new Error('Backup field "sessionHistory" must be an array.');
 
-        const nextSettings = { ...State.settings, ...asObject(data.settings) };
-        const nextCompletedDays = asArray(data.completedDays);
-        const nextCompletedExercises = asArray(data.completedExercises);
-        const nextExerciseLogs = asObject(data.exerciseLogs);
-        const nextSessionHistory = asArray(data.sessionHistory);
+        const nextExerciseLogs = requireRecord(data.exerciseLogs, 'exerciseLogs');
+        for (const [key, logs] of Object.entries(nextExerciseLogs)) {
+            if (!/^w\d+_d\d+_.+$/.test(key) || !Array.isArray(logs)) {
+                throw new Error(`Invalid exercise log entry: ${key}`);
+            }
+            for (const log of logs) {
+                if (!isRecord(log) || !Number.isFinite(Number(log.reps)) || Number(log.reps) < 0) {
+                    throw new Error(`Invalid set log in ${key}`);
+                }
+                if (log.timestamp !== undefined && !Number.isFinite(Number(log.timestamp))) {
+                    throw new Error(`Invalid timestamp in ${key}`);
+                }
+            }
+        }
 
-        // Persist first; update the in-memory state only after storage succeeds.
+        const bodyweightLogs = optionalRecord(data.bodyweightLogs, 'bodyweightLogs');
+        const painLogs = optionalRecord(data.painLogs, 'painLogs');
+        const readinessLogs = optionalRecord(data.readinessLogs, 'readinessLogs');
+        const periodization = data.periodization == null
+            ? State.periodization
+            : requireRecord(data.periodization, 'periodization');
+        const adherence = data.adherence == null
+            ? State.adherence
+            : requireRecord(data.adherence, 'adherence');
+
+        const nextSettings = { ...State.settings, ...backupSettings };
+        if (nextSettings.startDate && !/^\d{4}-\d{2}-\d{2}$/.test(nextSettings.startDate)) {
+            throw new Error('Backup contains an invalid program start date.');
+        }
+        if (data.deviceId !== undefined && data.deviceId !== null && typeof data.deviceId !== 'string') {
+            throw new Error('Backup contains an invalid device ID.');
+        }
+
         const imported = {
+            schemaVersion: STORAGE_VERSION,
             settings: nextSettings,
             completedDays: nextCompletedDays,
             completedExercises: nextCompletedExercises,
             exerciseLogs: nextExerciseLogs,
             sessionHistory: nextSessionHistory,
-            bodyweightLogs: asObject(data.bodyweightLogs),
-            painLogs: asObject(data.painLogs),
-            readinessLogs: asObject(data.readinessLogs),
-            periodization: data.periodization || State.periodization,
-            adherence: data.adherence || State.adherence,
+            bodyweightLogs,
+            painLogs,
+            readinessLogs,
+            periodization,
+            adherence,
             deviceId: data.deviceId || State.deviceId
         };
-        await StorageManager.importFullState(imported);
 
+        // The storage layer replaces the state atomically; in-memory state changes only after commit.
+        await StorageManager.importFullState(imported);
         State.settings = nextSettings;
         State.completedDays = new Set(nextCompletedDays);
         State.completedExercises = new Set(nextCompletedExercises);
         State.exerciseLogs = new Map(Object.entries(nextExerciseLogs));
         State.sessionHistory = nextSessionHistory;
-        State.bodyweightLogs = new Map(Object.entries(imported.bodyweightLogs));
-        State.painLogs = new Map(Object.entries(imported.painLogs));
-        State.readinessLogs = new Map(Object.entries(imported.readinessLogs));
-        State.periodization = imported.periodization;
-        State.adherence = imported.adherence;
+        State.bodyweightLogs = new Map(Object.entries(bodyweightLogs));
+        State.painLogs = new Map(Object.entries(painLogs));
+        State.readinessLogs = new Map(Object.entries(readinessLogs));
+        State.periodization = periodization;
+        State.adherence = adherence;
         State.deviceId = imported.deviceId;
 
-        alert('Progress imported successfully!');
-        renderSettingsView();
-        renderTodayView();
+        const current = getCurrentWeekAndDay();
+        State.currentWeek = current.week;
+        State.currentDayIndex = current.dayIndex;
+        State.currentView = 'today';
+        initializePeriodization();
+        renderDayTabs();
+        switchView('today');
         updateProgressRing();
         updateDayTabs();
-    } catch (err) {
-        alert('Import failed: ' + (err?.message || 'Invalid backup file.'));
+        alert('Progress imported successfully!');
+    } catch (error) {
+        alert('Import failed: ' + (error?.message || 'Invalid backup file.'));
     } finally {
         e.target.value = '';
     }
