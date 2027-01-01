@@ -1021,7 +1021,9 @@ function updateDayTabs() {
 // ========================================
 function updateProgressRing() {
     const scheduleLen = State.program?.schedule?.length || 7;
-    const completed = Array.from(State.completedDays).filter(k => k.startsWith(`w${State.currentWeek}_`)).length;
+    const completed = State.program
+        ? State.program.schedule.filter((day, index) => State.completedDays.has(getDayKey(State.currentWeek, index))).length
+        : 0;
     const percent = completed / scheduleLen;
     const offset = State.progressCircumference * (1 - percent);
 
@@ -2520,7 +2522,7 @@ function updateStorageInfo() {
     const info = $('#storageInfo');
     if (!info) return;
     const logsCount = State.exerciseLogs.size;
-    const completedCount = State.completedDays.size;
+    const completedCount = [...State.completedDays].filter(key => /^w\d+_d\d+$/.test(key)).length;
     const exercisesCount = State.completedExercises.size;
     info.textContent = `Stored: ${completedCount} days, ${exercisesCount} exercises checked, ${logsCount} exercises with logs.`;
 }
@@ -3513,7 +3515,7 @@ function showProgramCompletion() {
     const modal = $('#completionModal');
     if (!modal) return;
 
-    const totalWorkouts = State.completedDays.size;
+    const totalWorkouts = [...State.completedDays].filter(key => /^w\d+_d\d+$/.test(key)).length;
     const totalSets = [...State.exerciseLogs.values()].flat().length;
     const totalReps = [...State.exerciseLogs.values()].flat().reduce((a, b) => a + b.reps, 0);
     const startDate = State.settings.startDate || '2027-01-01';
