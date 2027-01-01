@@ -2242,7 +2242,8 @@ function showReadinessCheckin() {
     });
 
     $('#skipReadiness')?.addEventListener('click', () => closeModal('readinessModal'));
-    $('#closeReadiness')?.onclick = () => closeModal('readinessModal');
+    const closeReadinessEl = $('#closeReadiness');
+    if (closeReadinessEl) closeReadinessEl.onclick = () => closeModal('readinessModal');
 
     modal.hidden = false;
     setTimeout(() => $('#rdSleepHours')?.focus(), 100);
@@ -2340,7 +2341,8 @@ function openBodyweightModal() {
         openBodyweightModal();
     }));
 
-    $('#closeBodyweight')?.onclick = () => closeModal('bodyweightModal');
+    const closeBodyweightEl = $('#closeBodyweight');
+    if (closeBodyweightEl) closeBodyweightEl.onclick = () => closeModal('bodyweightModal');
     modal.hidden = false;
     setTimeout(() => $('#bwWeight')?.focus(), 100);
 }
@@ -2513,7 +2515,8 @@ function openPainLogModal() {
         openPainLogModal(); // Refresh
     });
 
-    $('#closePainLog')?.onclick = () => closeModal('painLogModal');
+    const closePainLogEl = $('#closePainLog');
+    if (closePainLogEl) closePainLogEl.onclick = () => closeModal('painLogModal');
     modal.hidden = false;
 }
 
@@ -2639,7 +2642,8 @@ function showWeeklySummary(week = State.currentWeek) {
     if (weekReadiness.length > 0) drawWeeklyReadinessChart('weeklyReadinessChart', weekReadiness);
 
     $('#exportWeeklyCSV')?.addEventListener('click', () => exportWeeklyCSV(week));
-    $('#closeWeeklySummary')?.onclick = () => closeModal('weeklySummaryModal');
+    const closeWeeklySummaryEl = $('#closeWeeklySummary');
+    if (closeWeeklySummaryEl) closeWeeklySummaryEl.onclick = () => closeModal('weeklySummaryModal');
 
     modal.hidden = false;
 }
@@ -2762,7 +2766,8 @@ function openSubstitutionsModal() {
     html += '</div>';
 
     $('#substitutionsContent').innerHTML = html;
-    $('#closeSubstitutions')?.onclick = () => closeModal('substitutionsModal');
+    const closeSubstitutionsEl = $('#closeSubstitutions');
+    if (closeSubstitutionsEl) closeSubstitutionsEl.onclick = () => closeModal('substitutionsModal');
     modal.hidden = false;
 }
 
