@@ -1339,8 +1339,11 @@ function renderSection(section) {
 function getExerciseTimerSetup(exercise) {
     if (!exercise?.timerType) return null;
 
-    if (exercise.timerType === 'emom' && exercise.emomConfig) {
-        const minutes = Math.floor(Number(exercise.emomConfig.minutes));
+    const source = exercise.config || exercise.emomConfig || exercise.roundsConfig || exercise.intervalsConfig;
+    if (!source || typeof source !== 'object') return null;
+
+    if (exercise.timerType === 'emom') {
+        const minutes = Math.floor(Number(source.minutes));
         if (!Number.isFinite(minutes) || minutes < 1 || minutes > 60) return null;
         return {
             type: 'emom',
@@ -1350,8 +1353,7 @@ function getExerciseTimerSetup(exercise) {
         };
     }
 
-    const source = exercise.roundsConfig || exercise.intervalsConfig;
-    if (!source || !['rounds', 'intervals'].includes(exercise.timerType)) return null;
+    if (!['rounds', 'intervals'].includes(exercise.timerType)) return null;
     const workSeconds = Number(source.workSeconds);
     const restSeconds = Number(source.restSeconds);
     const rounds = Math.floor(Number(source.rounds));
@@ -1361,7 +1363,7 @@ function getExerciseTimerSetup(exercise) {
 
     return {
         type: exercise.timerType,
-        duration: rounds * workSeconds + (rounds - 1) * restSeconds,
+        duration: (rounds * workSeconds) + (Math.max(0, rounds - 1) * restSeconds),
         config: { workSeconds, restSeconds, rounds },
         label: `${exercise.timerType === 'rounds' ? 'Rounds' : 'Intervals'} • ${rounds} rounds`
     };
@@ -1857,7 +1859,12 @@ function saveSetLog(exercise) {
     const rpe = parseFloat($('#logRPE')?.value) || 0;
     const exerciseKey = getExerciseKey(State.currentWeek, State.currentDayIndex, exercise.id);
 
-    if (!reps || reps < 0) { alert('Enter valid reps'); return; }
+    if (!Number.isInteger(reps) || reps <= 0) { alert('Enter a whole-number rep count above zero'); return; }
+    if (rpe < 1 || rpe > 10) { alert('RPE must be between 1 and 10'); return; }
+    if (exercise.allowBackpackWeight && (!Number.isFinite(weight) || weight < 0 || weight > 50)) {
+        alert('Enter a valid weight between 0 and 50 kg.');
+        return;
+    }
 
     const logEntry = {
         reps,
@@ -1909,24 +1916,9 @@ function exitWorkoutMode() {
 }
 
 function finishWorkout() {
-    // Mark day complete if all exercises have at least one log
-    const day = State.program.schedule[State.currentDayIndex];
-    let allLogged = true;
-    day.sections.forEach(section => {
-        section.exercises.forEach(ex => {
-            const key = getExerciseKey(State.currentWeek, State.currentDayIndex, ex.id);
-            if (!State.exerciseLogs.has(key) || State.exerciseLogs.get(key).length === 0) {
-                allLogged = false;
-            }
-        });
-    });
-
+    const day = State.program?.schedule?.[State.currentDayIndex];
     exitWorkoutMode();
-    if (allLogged) {
-        setTimeout(() => markDayComplete(day), 300);
-    } else {
-        renderTodayView();
-    }
+    if (day) setTimeout(() => markDayComplete(day), 300);
 }
 
 // ========================================
@@ -3545,10 +3537,12 @@ function showProgramCompletion() {
 // ========================================
 function exportWeeklyCSV(week) {
     const startDate = getProgramStartDate();
-    const weekStartOffset = (week - 1) * 7;
-    const weekStartDate = addDays(startDate, weekStartOffset);
-
-    let csv = 'Date,Day,Exercise,Sets,Reps,Weight(kg),RPE\n';
+    const weekStartDate = addDays(startDate, (week - 1) * 7);
+    const escapeCsv = value => {
+        const text = String(value ?? '');
+        return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const rows = [['Date', 'Day', 'Exercise', 'Set', 'Reps', 'Weight (kg)', 'RPE']];
 
     for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
         const dayDate = addDays(weekStartDate, dayIndex);
@@ -3556,23 +3550,34 @@ function exportWeeklyCSV(week) {
         if (!dayData || dayData.isRestDay) continue;
 
         dayData.sections.forEach(section => {
-            section.exercises.forEach(ex => {
-                const exKey = `w${week}_d${dayIndex}_${ex.id}`;
-                const logs = State.exerciseLogs.get(exKey) || [];
-                logs.filter(log => log.week === week).forEach(log => {
-                    csv += `${dayDate},Day ${dayIndex + 1} (${dayData.focus}),${ex.name},${log.setNum},${log.reps},${log.weight || ''},${log.rpe || ''}\n`;
+            section.exercises.forEach(exercise => {
+                const key = `w${week}_d${dayIndex}_${exercise.id}`;
+                const logs = State.exerciseLogs.get(key) || [];
+                logs.forEach(log => {
+                    // Older backups may not store week on each log; the Map key is authoritative.
+                    if (log.week !== undefined && Number(log.week) !== week) return;
+                    rows.push([
+                        dayDate,
+                        `Day ${dayIndex + 1} (${dayData.focus})`,
+                        exercise.name,
+                        log.setNum ?? '',
+                        log.reps ?? '',
+                        log.weight ?? '',
+                        log.rpe ?? ''
+                    ]);
                 });
             });
         });
     }
 
-    const blob = new Blob([csv], { type: 'text/csv' });
+    const csv = rows.map(row => row.map(escapeCsv).join(',')).join('\r\n') + '\r\n';
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `fighter-workout-week-${week}-${weekStartDate}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `fighter-workout-week-${week}-${weekStartDate}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // ========================================
