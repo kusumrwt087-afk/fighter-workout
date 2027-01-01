@@ -472,6 +472,8 @@ strong { color: var(--fg-primary); }
 
 .wake-lock-indicator svg { width: 16px; height: 16px; }
 
+.wake-lock-indicator[hidden] { display: none; }
+
 /* ========================================
    MAIN CONTENT
    ======================================== */

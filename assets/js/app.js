@@ -161,9 +161,11 @@ async function requestWakeLock() {
     if (!State.settings.wakeLockEnabled || !('wakeLock' in navigator)) return null;
     try {
         const wakeLock = await navigator.wakeLock.request('screen');
-        $('#wakeLockIndicator')?.hidden = false;
+        const indicator = $('#wakeLockIndicator');
+        if (indicator) indicator.hidden = false;
         wakeLock.addEventListener('release', () => {
-            $('#wakeLockIndicator')?.hidden = true;
+            const ind = $('#wakeLockIndicator');
+            if (ind) ind.hidden = true;
         });
         return wakeLock;
     } catch (e) {
@@ -175,7 +177,8 @@ async function requestWakeLock() {
 function releaseWakeLock(wakeLock) {
     if (wakeLock) {
         wakeLock.release().catch(() => {});
-        $('#wakeLockIndicator')?.hidden = true;
+        const indicator = $('#wakeLockIndicator');
+        if (indicator) indicator.hidden = true;
     }
 }
 
@@ -1003,23 +1006,31 @@ function updateWorkoutSetDisplay(targetSets) {
 }
 
 function showLogForm(exercise) {
-    $('#logSetForm')?.hidden = false;
-    $('#logSetBtn')?.hidden = true;
-    $('#logReps')?.focus();
+    const form = $('#logSetForm');
+    const btn = $('#logSetBtn');
+    const repsInput = $('#logReps');
+    if (form) form.hidden = false;
+    if (btn) btn.hidden = true;
+    if (repsInput) repsInput.focus();
 
     // Pre-fill with last logged values
     const exerciseKey = getExerciseKey(State.currentWeek, State.currentDayIndex, exercise.id);
     const lastLog = getLastLog(exerciseKey);
     if (lastLog) {
-        $('#logReps').value = lastLog.reps;
-        if (exercise.allowBackpackWeight && lastLog.weight) $('#logWeight').value = lastLog.weight;
-        if (lastLog.rpe) $('#logRPE').value = lastLog.rpe;
+        const repsEl = $('#logReps');
+        const weightEl = $('#logWeight');
+        const rpeEl = $('#logRPE');
+        if (repsEl) repsEl.value = lastLog.reps;
+        if (exercise.allowBackpackWeight && lastLog.weight && weightEl) weightEl.value = lastLog.weight;
+        if (lastLog.rpe && rpeEl) rpeEl.value = lastLog.rpe;
     }
 }
 
 function hideLogForm() {
-    $('#logSetForm')?.hidden = true;
-    $('#logSetBtn')?.hidden = false;
+    const form = $('#logSetForm');
+    const btn = $('#logSetBtn');
+    if (form) form.hidden = true;
+    if (btn) btn.hidden = false;
 }
 
 function saveSetLog(exercise) {
@@ -1348,7 +1359,7 @@ function drawChart(canvasId, data, color) {
         ctx.beginPath();
         ctx.arc(w/2, h/2, 8, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = var('--fg-secondary');
+        ctx.fillStyle = '#71717a'; // --fg-secondary
         ctx.font = '12px JetBrains Mono';
         ctx.textAlign = 'center';
         ctx.fillText(`Week ${data[0].week}: ${data[0].avgReps} reps`, w/2, h/2 + 30);
@@ -1981,17 +1992,26 @@ async function init() {
     // Event listeners
     document.addEventListener('keydown', handleKeydown);
 
-    // Bottom nav
+    // Bottom nav & FAB - both must show pain check before workout
     $$('.nav-btn').forEach(btn => {
-        btn.addEventListener('click', () => switchView(btn.dataset.view));
+        btn.addEventListener('click', () => {
+            if (btn.dataset.view === 'workout') {
+                showPainCheck();
+            } else {
+                switchView(btn.dataset.view);
+            }
+        });
     });
 
     // FAB
-    DOM.fabWorkout?.addEventListener('click', () => {
-        if (State.currentView !== 'workout') {
-            showPainCheck();
-        }
-    });
+    const fab = $('#fabWorkout');
+    if (fab) {
+        fab.addEventListener('click', () => {
+            if (State.currentView !== 'workout') {
+                showPainCheck();
+            }
+        });
+    }
 
     // Close modals on overlay click
     $$('.modal-overlay').forEach(overlay => {
