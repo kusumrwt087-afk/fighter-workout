@@ -66,6 +66,7 @@ const State = {
         interval: null,
         startTime: 0,
         targetDuration: 0,
+        elapsedMs: 0,
         remaining: 0,
         isRunning: false,
         type: 'rest',
@@ -149,7 +150,9 @@ const StorageManager = {
                 await this._idbPut('state', data);
                 return;
             } catch (e) {
-                console.warn('[Storage] IndexedDB save failed, falling back to localStorage:', e);
+                console.warn('[Storage] IndexedDB save failed, switching to localStorage:', e);
+                try { this.db.close(); } catch {}
+                this.db = null;
             }
         }
 
@@ -170,7 +173,9 @@ const StorageManager = {
                 const result = await this._idbGet('state', prefixedKey);
                 if (result) return result.value;
             } catch (e) {
-                console.warn('[Storage] IndexedDB load failed, falling back to localStorage:', e);
+                console.warn('[Storage] IndexedDB load failed, switching to localStorage:', e);
+                try { this.db.close(); } catch {}
+                this.db = null;
             }
         }
 
@@ -186,11 +191,23 @@ const StorageManager = {
 
     async _idbPut(storeName, data) {
         return new Promise((resolve, reject) => {
+            let result;
+            let settled = false;
             const tx = this.db.transaction(storeName, 'readwrite');
-            const store = tx.objectStore(storeName);
-            const request = store.put(data);
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
+            const request = tx.objectStore(storeName).put(data);
+            request.onsuccess = () => { result = request.result; };
+            request.onerror = () => {
+                if (!settled) { settled = true; reject(request.error || tx.error); }
+            };
+            tx.oncomplete = () => {
+                if (!settled) { settled = true; resolve(result); }
+            };
+            tx.onerror = () => {
+                if (!settled) { settled = true; reject(tx.error || request.error); }
+            };
+            tx.onabort = () => {
+                if (!settled) { settled = true; reject(tx.error || new Error('IndexedDB write aborted')); }
+            };
         });
     },
 
@@ -205,16 +222,26 @@ const StorageManager = {
     },
 
     async getAllKeys() {
-        if (!this.db) {
-            return Object.keys(localStorage).filter(k => k.startsWith(STORAGE_PREFIX));
+        // Backups live in their own store/keyspace and are not ordinary app state.
+        const localKeys = Object.keys(localStorage)
+            .filter(key => key.startsWith(STORAGE_PREFIX) && !key.startsWith(STORAGE_PREFIX + 'backup_'))
+            .map(key => key.slice(STORAGE_PREFIX.length));
+        if (!this.db) return [...new Set(localKeys)];
+
+        try {
+            const idbKeys = await new Promise((resolve, reject) => {
+                const tx = this.db.transaction('state', 'readonly');
+                const request = tx.objectStore('state').getAllKeys();
+                request.onsuccess = () => resolve(request.result.map(key => String(key).slice(STORAGE_PREFIX.length)));
+                request.onerror = () => reject(request.error);
+            });
+            return [...new Set([...idbKeys, ...localKeys])];
+        } catch (error) {
+            console.warn('[Storage] Could not read IndexedDB keys; using localStorage:', error);
+            try { this.db.close(); } catch {}
+            this.db = null;
+            return [...new Set(localKeys)];
         }
-        return new Promise((resolve, reject) => {
-            const tx = this.db.transaction('state', 'readonly');
-            const store = tx.objectStore('state');
-            const request = store.getAllKeys();
-            request.onsuccess = () => resolve(request.result.map(k => k.replace(STORAGE_PREFIX, '')));
-            request.onerror = () => reject(request.error);
-        });
     },
 
     async createBackup() {
@@ -281,9 +308,82 @@ const StorageManager = {
     },
 
     async importFullState(state) {
-        for (const [key, value] of Object.entries(state)) {
-            await this.save(key, value);
+        const entries = Object.entries(state || {});
+        if (this.db) {
+            await new Promise((resolve, reject) => {
+                let settled = false;
+                const tx = this.db.transaction('state', 'readwrite');
+                const store = tx.objectStore('state');
+                store.clear();
+                entries.forEach(([key, value]) => {
+                    store.put({
+                        key: STORAGE_PREFIX + key,
+                        value,
+                        timestamp: Date.now(),
+                        version: STORAGE_VERSION
+                    });
+                });
+                tx.oncomplete = () => {
+                    if (!settled) { settled = true; resolve(); }
+                };
+                tx.onerror = () => {
+                    if (!settled) { settled = true; reject(tx.error || new Error('Could not import workout data')); }
+                };
+                tx.onabort = () => {
+                    if (!settled) { settled = true; reject(tx.error || new Error('Workout data import was aborted')); }
+                };
+            });
+
+            // Remove legacy state copies only after the IDB transaction commits.
+            const legacyKeys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key?.startsWith(STORAGE_PREFIX) && !key.startsWith(STORAGE_PREFIX + 'backup_')) legacyKeys.push(key);
+            }
+            legacyKeys.forEach(key => localStorage.removeItem(key));
+            return;
         }
+
+        // localStorage fallback: replace app state and roll back if quota or serialization fails.
+        const snapshot = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key?.startsWith(STORAGE_PREFIX) && !key.startsWith(STORAGE_PREFIX + 'backup_')) {
+                snapshot.push([key, localStorage.getItem(key)]);
+            }
+        }
+        try {
+            snapshot.forEach(([key]) => localStorage.removeItem(key));
+            entries.forEach(([key, value]) => {
+                localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value));
+            });
+        } catch (error) {
+            Object.keys(localStorage)
+                .filter(key => key.startsWith(STORAGE_PREFIX) && !key.startsWith(STORAGE_PREFIX + 'backup_'))
+                .forEach(key => localStorage.removeItem(key));
+            snapshot.forEach(([key, value]) => localStorage.setItem(key, value));
+            throw error;
+        }
+    },
+
+    async clearAll() {
+        if (this.db) {
+            await new Promise((resolve, reject) => {
+                const tx = this.db.transaction(['state', 'backups'], 'readwrite');
+                tx.objectStore('state').clear();
+                tx.objectStore('backups').clear();
+                tx.oncomplete = resolve;
+                tx.onerror = () => reject(tx.error || new Error('Could not clear workout data'));
+                tx.onabort = () => reject(tx.error || new Error('Workout data reset was aborted'));
+            });
+        }
+
+        const localKeys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith(STORAGE_PREFIX)) localKeys.push(key);
+        }
+        localKeys.forEach(key => localStorage.removeItem(key));
     }
 };
 
@@ -553,16 +653,18 @@ function vibrate(pattern) {
 // ========================================
 // NEW FEATURE: Daily Reminder Notification
 // ========================================
-function setupDailyReminder() {
+function setupDailyReminder({ requestPermission = false } = {}) {
     if (!State.settings.dailyReminderEnabled) return;
-
-    // Request notification permission
-    if (Notification.permission === 'default') {
-        Notification.requestPermission().then(permission => {
-            if (permission === 'granted') scheduleReminder();
-        });
-    } else if (Notification.permission === 'granted') {
+    if (!('Notification' in window)) {
+        console.warn('[Reminder] Notifications are not supported in this browser.');
+        return;
+    }
+    if (Notification.permission === 'granted') {
         scheduleReminder();
+    } else if (Notification.permission === 'default' && requestPermission) {
+        Notification.requestPermission().then(permission => {
+            if (permission === 'granted' && State.settings.dailyReminderEnabled) scheduleReminder();
+        }).catch(error => console.warn('[Reminder] Permission request failed:', error));
     }
 }
 
@@ -590,7 +692,7 @@ function scheduleReminder() {
 }
 
 function showReminderNotification() {
-    if (Notification.permission !== 'granted') return;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
 
     const today = getISODate(new Date());
     const { week, dayIndex } = getCurrentWeekAndDay();
@@ -623,8 +725,8 @@ async function requestWakeLock() {
 }
 
 function releaseWakeLock(wakeLock) {
-    if (wakeLock) {
-        wakeLock.release().catch(() => {});
+    if (wakeLock && typeof wakeLock.release === 'function') {
+        Promise.resolve(wakeLock.release()).catch(() => {});
         const indicator = $('#wakeLockIndicator');
         if (indicator) indicator.hidden = true;
     }
@@ -678,118 +780,141 @@ function isExerciseCompleted(week, dayIndex, exerciseId) {
 // TIMER LOGIC (Timestamp-based, no double-speed)
 // ========================================
 function startTimer(config) {
-    const { duration, type, config: timerConfig, onTick, onPhaseChange, onComplete } = config;
+    const { duration, type = 'rest', config: timerConfig = {}, onTick, onPhaseChange, onComplete } = config || {};
+    const safeDuration = Number(duration);
+    if (!Number.isFinite(safeDuration) || safeDuration <= 0) return;
 
-    // Clear any existing timer
+    const rounds = Math.max(1, Math.floor(Number(timerConfig.rounds) || 1));
+    const workSeconds = Math.max(1, Number(timerConfig.workSeconds) || safeDuration);
+    const restSeconds = Math.max(0, Number(timerConfig.restSeconds) || 0);
+    const totalSeconds = type === 'rest'
+        ? safeDuration
+        : (rounds * workSeconds) + (Math.max(0, rounds - 1) * restSeconds);
+
     stopTimer();
-
-    State.timer = {
+    const timerState = {
         interval: null,
         startTime: Date.now(),
-        targetDuration: duration * 1000,
-        remaining: duration,
+        targetDuration: totalSeconds * 1000,
+        elapsedMs: 0,
+        remaining: type === 'rest' ? safeDuration : workSeconds,
         isRunning: true,
         type,
-        config: timerConfig,
-        roundState: { current: 0, total: timerConfig.rounds || 1, phase: 'work' },
+        config: { ...timerConfig, rounds, workSeconds, restSeconds },
+        roundState: { current: 1, total: rounds, phase: 'work' },
         onTick,
         onPhaseChange,
         onComplete
     };
-
+    State.timer = timerState;
     updateTimerDisplay();
-    State.timer.interval = setInterval(timerTick, 50); // 50ms for smooth progress bar
+    timerState.interval = setInterval(timerTick, 100);
 
-    // Request wake lock for timer visibility
     if (State.settings.wakeLockEnabled) {
-        State.workoutMode.wakeLock = requestWakeLock();
+        requestWakeLock().then(lock => {
+            if (!lock) return;
+            if (State.timer === timerState && State.timer.isRunning) State.workoutMode.wakeLock = lock;
+            else releaseWakeLock(lock);
+        });
     }
 }
 
 function timerTick() {
-    if (!State.timer.isRunning) return;
+    const timer = State.timer;
+    if (!timer.isRunning) return;
+    const elapsed = Math.min(timer.targetDuration, Math.max(0, Date.now() - timer.startTime));
+    timer.elapsedMs = elapsed;
 
-    const elapsed = Date.now() - State.timer.startTime;
-    let remaining = Math.max(0, Math.ceil((State.timer.targetDuration - elapsed) / 1000));
-
-    // Handle round-based timers (rounds, emom, intervals)
-    if (State.timer.type !== 'rest') {
-        const { roundState, config } = State.timer;
-        const totalWorkMs = config.workSeconds * 1000;
-        const totalRestMs = config.restSeconds * 1000;
-        const cycleMs = totalWorkMs + totalRestMs;
-        const cycleElapsed = elapsed % cycleMs;
-        const cycleIndex = Math.floor(elapsed / cycleMs);
-
-        if (cycleIndex >= config.rounds) {
-            // All rounds complete
-            stopTimer();
-            State.timer.remaining = 0;
-            updateTimerDisplay();
-            if (State.timer.onComplete) State.timer.onComplete();
-            playSound(880, 0.5);
-            vibrate([200, 100, 200]);
-            return;
-        }
-
-        if (cycleElapsed < totalWorkMs) {
-            // Work phase
-            remaining = Math.ceil((totalWorkMs - cycleElapsed) / 1000);
-            if (roundState.phase !== 'work') {
-                roundState.phase = 'work';
-                roundState.current = cycleIndex + 1;
-                if (State.timer.onPhaseChange) State.timer.onPhaseChange('work', roundState.current, config.rounds);
-                playSound(660, 0.2);
-                vibrate([50]);
-            }
-        } else {
-            // Rest phase
-            remaining = Math.ceil((cycleMs - cycleElapsed) / 1000);
-            if (roundState.phase !== 'rest') {
-                roundState.phase = 'rest';
-                if (State.timer.onPhaseChange) State.timer.onPhaseChange('rest', roundState.current, config.rounds);
-                playSound(440, 0.2);
-                vibrate([100, 50, 100]);
-            }
-        }
-        State.timer.remaining = remaining;
+    if (timer.type === 'rest') {
+        timer.remaining = Math.max(0, Math.ceil((timer.targetDuration - elapsed) / 1000));
     } else {
-        // Simple rest timer
-        State.timer.remaining = remaining;
-        if (remaining <= 0) {
+        const { workSeconds, restSeconds, rounds } = timer.config;
+        const workMs = workSeconds * 1000;
+        const restMs = restSeconds * 1000;
+        const cycleMs = workMs + restMs;
+
+        if (elapsed >= timer.targetDuration) {
+            timer.remaining = 0;
+            timer.roundState.current = rounds;
+            timer.roundState.phase = 'complete';
             stopTimer();
-            if (State.timer.onComplete) State.timer.onComplete();
+            updateTimerDisplay();
+            if (timer.onComplete) timer.onComplete();
             playSound(880, 0.5);
             vibrate([200, 100, 200]);
             return;
         }
+
+        const roundIndex = Math.min(rounds - 1, Math.floor(elapsed / cycleMs));
+        const offset = elapsed - (roundIndex * cycleMs);
+        const inRest = restMs > 0 && roundIndex < rounds - 1 && offset >= workMs;
+        const phase = inRest ? 'rest' : 'work';
+        const phaseElapsed = inRest ? offset - workMs : offset;
+        const phaseDuration = inRest ? restMs : workMs;
+        const currentRound = roundIndex + 1;
+
+        if (timer.roundState.phase !== phase || timer.roundState.current !== currentRound) {
+            timer.roundState.phase = phase;
+            timer.roundState.current = currentRound;
+            if (timer.onPhaseChange) timer.onPhaseChange(phase, currentRound, rounds);
+            playSound(phase === 'work' ? 660 : 440, 0.2);
+            vibrate(phase === 'work' ? [50] : [100, 50, 100]);
+        }
+        timer.remaining = Math.max(0, Math.ceil((phaseDuration - phaseElapsed) / 1000));
     }
 
+    if (timer.type === 'rest' && timer.remaining <= 0) {
+        stopTimer();
+        updateTimerDisplay();
+        if (timer.onComplete) timer.onComplete();
+        playSound(880, 0.5);
+        vibrate([200, 100, 200]);
+        return;
+    }
     updateTimerDisplay();
-    if (State.timer.onTick) State.timer.onTick(State.timer.remaining, State.timer.roundState);
+    if (timer.onTick) timer.onTick(timer.remaining, timer.roundState);
 }
 
 function pauseTimer() {
-    if (!State.timer.isRunning) return;
-    State.timer.isRunning = false;
-    if (State.timer.interval) {
-        clearInterval(State.timer.interval);
-        State.timer.interval = null;
+    const timer = State.timer;
+    if (!timer.isRunning) return;
+    timer.elapsedMs = Math.min(timer.targetDuration, Math.max(0, Date.now() - timer.startTime));
+    timer.isRunning = false;
+    if (timer.interval) {
+        clearInterval(timer.interval);
+        timer.interval = null;
     }
-    // Adjust startTime so resume works correctly
-    State.timer.startTime = Date.now() - (State.timer.targetDuration - State.timer.remaining * 1000);
+    releaseWakeLock(State.workoutMode.wakeLock);
+    State.workoutMode.wakeLock = null;
 }
 
 function resumeTimer() {
-    if (State.timer.isRunning) return;
-    State.timer.isRunning = true;
-    State.timer.startTime = Date.now() - (State.timer.targetDuration - State.timer.remaining * 1000);
-    State.timer.interval = setInterval(timerTick, 50);
+    const timer = State.timer;
+    if (timer.isRunning || timer.targetDuration <= 0 || timer.elapsedMs >= timer.targetDuration) return;
+    timer.isRunning = true;
+    timer.startTime = Date.now() - timer.elapsedMs;
+    timer.interval = setInterval(timerTick, 100);
+    if (State.settings.wakeLockEnabled) {
+        const timerState = timer;
+        requestWakeLock().then(lock => {
+            if (!lock) return;
+            if (State.timer === timerState && State.timer.isRunning) State.workoutMode.wakeLock = lock;
+            else releaseWakeLock(lock);
+        });
+    }
 }
 
 function resetTimer() {
     stopTimer();
-    State.timer.remaining = Math.ceil(State.timer.targetDuration / 1000);
+    State.timer.elapsedMs = 0;
+    State.timer.remaining = State.timer.type === 'rest'
+        ? Math.ceil(State.timer.targetDuration / 1000)
+        : Math.max(1, Number(State.timer.config.workSeconds) || 1);
+    State.timer.roundState = {
+        current: 1,
+        total: State.timer.config.rounds || 1,
+        phase: 'work'
+    };
     updateTimerDisplay();
 }
 
@@ -814,7 +939,7 @@ function updateTimerDisplay() {
 
     if (progressFill && progressBar) {
         const total = State.timer.targetDuration / 1000;
-        const pct = total > 0 ? (1 - State.timer.remaining / total) * 100 : 0;
+        const pct = total > 0 ? (State.timer.elapsedMs / 1000 / total) * 100 : 0;
         progressFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
         progressBar.setAttribute('aria-valuenow', Math.round(pct));
     }
@@ -827,7 +952,7 @@ function updateTimerDisplay() {
 
     if (roundInfo && State.timer.type !== 'rest') {
         const { roundState, config } = State.timer;
-        const phaseLabel = roundState.phase === 'work' ? 'WORK' : 'REST';
+        const phaseLabel = roundState.phase === 'work' ? 'WORK' : roundState.phase === 'rest' ? 'REST' : 'COMPLETE';
         roundInfo.innerHTML = `<strong>Round ${roundState.current} / ${config.rounds}</strong> — ${phaseLabel}`;
         roundInfo.hidden = false;
     } else if (roundInfo) {
@@ -842,34 +967,35 @@ function renderDayTabs() {
     const nav = $('#dayNav');
     if (!nav || !State.program) return;
 
-    const { week, dayIndex: todayDayIndex } = getCurrentWeekAndDay();
-    State.currentWeek = week;
-    State.currentDayIndex = todayDayIndex;
-
+    const selectedWeek = Math.max(1, Number(State.currentWeek) || 1);
+    const today = getCurrentWeekAndDay();
     nav.innerHTML = '';
-    State.program.schedule.forEach((day, index) => {
-        const isActive = index === State.currentDayIndex && week === State.currentWeek;
-        const isCompleted = isDayCompleted(week, index);
-        const isToday = index === todayDayIndex && week === State.currentWeek;
 
+    State.program.schedule.forEach((day, index) => {
+        const isActive = index === State.currentDayIndex;
+        const isCompleted = isDayCompleted(selectedWeek, index);
+        const isToday = index === today.dayIndex && selectedWeek === today.week;
         const tab = document.createElement('button');
         tab.className = `day-tab ${isActive ? 'active' : ''} ${isCompleted ? 'completed' : ''} ${isToday ? 'today' : ''}`;
         tab.dataset.dayIndex = index;
-        tab.dataset.week = week;
+        tab.dataset.week = selectedWeek;
         tab.setAttribute('role', 'tab');
         tab.setAttribute('aria-selected', isActive);
-        tab.setAttribute('aria-label', `Week ${week}, Day ${day.day}: ${day.focus}`);
+        tab.setAttribute('aria-label', `Week ${selectedWeek}, Day ${day.day}: ${day.focus}`);
         tab.innerHTML = `
             <span class="day-tab-number">Day ${day.day}</span>
             <span class="day-tab-label">${day.focus.split(' ')[0]}</span>
             ${isCompleted ? '<span class="day-tab-check" aria-hidden="true">✓</span>' : ''}
         `;
-        tab.addEventListener('click', () => switchDay(index, week));
+        tab.addEventListener('click', () => switchDay(index, selectedWeek));
         nav.appendChild(tab);
     });
 
     const activeTab = nav.querySelector('.day-tab.active');
-    if (activeTab) activeTab.scrollIntoView({ behavior: 'smooth', inline: 'center' });
+    if (activeTab) activeTab.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        inline: 'center'
+    });
 }
 
 function updateDayTabs() {
@@ -895,7 +1021,9 @@ function updateDayTabs() {
 // ========================================
 function updateProgressRing() {
     const scheduleLen = State.program?.schedule?.length || 7;
-    const completed = Array.from(State.completedDays).filter(k => k.startsWith(`w${State.currentWeek}_`)).length;
+    const completed = State.program
+        ? State.program.schedule.filter((day, index) => State.completedDays.has(getDayKey(State.currentWeek, index))).length
+        : 0;
     const percent = completed / scheduleLen;
     const offset = State.progressCircumference * (1 - percent);
 
@@ -959,6 +1087,7 @@ function switchDay(dayIndex, week = State.currentWeek) {
         btn.classList.toggle('active', btn.dataset.view === 'today');
         btn.setAttribute('aria-selected', btn.dataset.view === 'today');
     });
+    renderDayTabs();
     updateDayTabs();
     updateCurrentDateDisplay();
     renderMainContent();
@@ -1150,7 +1279,7 @@ function renderTodayView() {
                 <div class="consistency-ring" title="Weekly consistency: ${consistency.completed}/${consistency.target} sessions">
                     <svg class="consistency-svg" width="56" height="56" viewBox="0 0 56 56">
                         <circle class="consistency-bg" cx="28" cy="28" r="24"></circle>
-                        <circle class="consistency-fill" cx="28" cy="28" r="24" id="consistencyCircle" style="stroke-dashoffset: ${consistencyOffset};"></div>
+                        <circle class="consistency-fill" cx="28" cy="28" r="24" id="consistencyCircle" style="stroke-dashoffset: ${consistencyOffset};"></circle>
                     </svg>
                     <span class="consistency-text">${consistency.completed}/${consistency.target}</span>
                 </div>
@@ -1207,11 +1336,46 @@ function renderSection(section) {
     `;
 }
 
+function getExerciseTimerSetup(exercise) {
+    if (!exercise?.timerType) return null;
+
+    const source = exercise.config || exercise.emomConfig || exercise.roundsConfig || exercise.intervalsConfig;
+    if (!source || typeof source !== 'object') return null;
+
+    if (exercise.timerType === 'emom') {
+        const minutes = Math.floor(Number(source.minutes));
+        if (!Number.isFinite(minutes) || minutes < 1 || minutes > 60) return null;
+        return {
+            type: 'emom',
+            duration: minutes * 60,
+            config: { workSeconds: 60, restSeconds: 0, rounds: minutes },
+            label: `EMOM • ${minutes} min`
+        };
+    }
+
+    // Only conditioning-style intervals are exposed here; round-based combat drills stay unlaunched.
+    if (exercise.timerType !== 'intervals') return null;
+    const workSeconds = Number(source.workSeconds);
+    const restSeconds = Number(source.restSeconds);
+    const rounds = Math.floor(Number(source.rounds));
+    if (!Number.isFinite(workSeconds) || workSeconds <= 0 ||
+        !Number.isFinite(restSeconds) || restSeconds < 0 ||
+        !Number.isFinite(rounds) || rounds < 1 || rounds > 100) return null;
+
+    return {
+        type: exercise.timerType,
+        duration: (rounds * workSeconds) + (Math.max(0, rounds - 1) * restSeconds),
+        config: { workSeconds, restSeconds, rounds },
+        label: `${exercise.timerType === 'rounds' ? 'Rounds' : 'Intervals'} • ${rounds} rounds`
+    };
+}
+
 function renderExerciseCard(exercise, number) {
     const week = State.currentWeek;
     const dayIndex = State.currentDayIndex;
     const completed = isExerciseCompleted(week, dayIndex, exercise.id);
-    const hasRest = exercise.restSeconds && exercise.restSeconds > 0;
+    const hasRest = Number(exercise.restSeconds) > 0;
+    const programTimer = getExerciseTimerSetup(exercise);
     const exerciseKey = getExerciseKey(week, dayIndex, exercise.id);
 
     // Get last logged reps/weight for display
@@ -1235,6 +1399,11 @@ function renderExerciseCard(exercise, number) {
                     ${hasRest ? `
                         <button class="exercise-rest-btn" data-rest-seconds="${exercise.restSeconds}" data-rest-label="${exercise.name} - Rest" aria-label="Start rest timer for ${exercise.name}">
                             ⏱ ${formatTime(exercise.restSeconds)}
+                        </button>
+                    ` : ''}
+                    ${programTimer ? `
+                        <button class="exercise-rest-btn exercise-program-timer-btn" data-exercise-id="${exercise.id}" aria-label="Start ${programTimer.label} timer for ${exercise.name}">
+                            ▶ ${programTimer.type.toUpperCase()}
                         </button>
                     ` : ''}
                     <button class="btn-icon ${completed ? 'completed' : ''}" data-exercise-key="${exerciseKey}" aria-label="${completed ? 'Mark incomplete' : 'Mark complete'}" aria-pressed="${completed}">
@@ -1262,11 +1431,10 @@ function renderExerciseCard(exercise, number) {
 }
 
 function getLastLog(exerciseKey) {
-    const logs = State.exerciseLogs.get(exerciseKey);
-    if (!logs || logs.length === 0) return null;
-    // Return most recent session's aggregate
-    const latest = logs.reduce((max, log) => log.timestamp > max.timestamp ? log : max);
-    return latest;
+    const sessions = getPreviousExerciseSessions(exerciseKey);
+    if (!sessions.length) return null;
+    return sessions[0].logs.reduce((latest, log) =>
+        !latest || Number(log.timestamp) > Number(latest.timestamp) ? log : latest, null);
 }
 
 function attachExerciseListeners(day) {
@@ -1279,8 +1447,18 @@ function attachExerciseListeners(day) {
         });
     });
 
-    // Rest timer buttons
-    $$('.exercise-rest-btn').forEach(btn => {
+    // Programmed timers defined in workout.json.
+    $$('.exercise-program-timer-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const exercise = findExercise(State.currentDayIndex, btn.dataset.exerciseId);
+            const setup = getExerciseTimerSetup(exercise);
+            if (setup) openTimerModal(setup.duration, setup.label, setup.type, setup.config);
+        });
+    });
+
+    // Rest timer buttons.
+    $$('.exercise-rest-btn:not(.exercise-program-timer-btn)').forEach(btn => {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const seconds = parseInt(btn.dataset.restSeconds, 10);
@@ -1347,13 +1525,30 @@ function toggleExerciseComplete(exerciseKey, btn) {
 }
 
 function markDayComplete(day) {
+    if (!day) return;
     const dayKey = getDayKey(State.currentWeek, State.currentDayIndex);
+    if (State.completedDays.has(dayKey)) return;
+
+    if (!day.isRestDay) {
+        const exercises = day.sections.flatMap(section => section.exercises);
+        const incomplete = exercises.filter(exercise => {
+            const key = getExerciseKey(State.currentWeek, State.currentDayIndex, exercise.id);
+            const logs = State.exerciseLogs.get(key);
+            return !State.completedExercises.has(key) && !(Array.isArray(logs) && logs.length > 0);
+        });
+        if (incomplete.length) {
+            alert(`Complete or mark all exercises first. ${incomplete.length} of ${exercises.length} are still pending.`);
+            return;
+        }
+    }
+
     State.completedDays.add(dayKey);
     saveToStorage('completedDays', [...State.completedDays]);
     updateDayTabs();
     updateProgressRing();
     renderTodayView();
     showCelebration(day);
+    setTimeout(showProgramCompletion, 250);
 }
 
 // ========================================
@@ -1446,9 +1641,10 @@ function renderWorkoutMode() {
                 <!-- Actions -->
                 <div class="workout-actions">
                     <div class="workout-main-actions">
-                        <button class="btn btn-primary btn-xl" id="startRestBtn" ${exercise.restSeconds ? '' : 'disabled'}>
-                            ${State.timer.isRunning && State.timer.type === 'rest' ? '⏸ Pause Rest' : `⏱ Start Rest (${formatTime(exercise.restSeconds || 0)})`}
+                        <button class="btn btn-primary btn-xl" id="startRestBtn" ${Number(exercise.restSeconds) > 0 ? '' : 'disabled'}>
+                            ${State.timer.isRunning && State.timer.type === 'rest' ? '⏸ Pause Rest' : `⏱ Start Rest (${formatTime(Number(exercise.restSeconds) || 0)})`}
                         </button>
+                        ${getExerciseTimerSetup(exercise) ? '<button class="btn btn-secondary btn-xl" id="startProgramTimerBtn">▶ Start ' + getExerciseTimerSetup(exercise).type.toUpperCase() + '</button>' : ''}
                         <button class="btn btn-success btn-xl" id="logSetBtn">✅ Log Set ${currentSet}</button>
                     </div>
                     <div class="workout-secondary-actions">
@@ -1509,31 +1705,51 @@ function buildWorkoutQueue() {
     State.workoutMode.currentSet = 1;
 }
 
-function getLastSessionSummary(exerciseKey) {
-    const logs = State.exerciseLogs.get(exerciseKey) || [];
-    if (logs.length === 0) return null;
+function getExerciseKeyParts(exerciseKey) {
+    const match = /^w(\d+)_d(\d+)_(.+)$/.exec(exerciseKey || '');
+    if (!match) return null;
+    return { week: Number(match[1]), dayIndex: Number(match[2]), exerciseId: match[3] };
+}
 
-    // Group by session (date)
-    const sessions = new Map();
-    logs.forEach(log => {
-        const date = new Date(log.timestamp).toDateString();
-        if (!sessions.has(date)) sessions.set(date, []);
-        sessions.get(date).push(log);
+function getPreviousExerciseSessions(exerciseKey) {
+    const current = getExerciseKeyParts(exerciseKey);
+    if (!current) return [];
+    const targetExercise = findExercise(current.dayIndex, current.exerciseId);
+    if (!targetExercise) return [];
+    const currentDate = getDayDate(current.week, current.dayIndex);
+    const sessions = [];
+
+    State.exerciseLogs.forEach((logs, key) => {
+        if (key === exerciseKey) return;
+        const parts = getExerciseKeyParts(key);
+        if (!parts) return;
+        const otherExercise = findExercise(parts.dayIndex, parts.exerciseId);
+        if (!otherExercise) return;
+        const sameExercise = targetExercise.progressKey
+            ? otherExercise.progressKey === targetExercise.progressKey
+            : otherExercise.name === targetExercise.name;
+        if (!sameExercise) return;
+        const date = getDayDate(parts.week, parts.dayIndex);
+        if (date >= currentDate || !Array.isArray(logs) || !logs.length) return;
+        sessions.push({ date, logs });
     });
+    return sessions.sort((a, b) => b.date.localeCompare(a.date));
+}
 
-    const lastSessionDate = [...sessions.keys()].pop();
-    const lastSessionLogs = sessions.get(lastSessionDate);
-    if (!lastSessionLogs) return null;
-
-    const avgReps = Math.round(lastSessionLogs.reduce((a, b) => a + b.reps, 0) / lastSessionLogs.length);
-    const avgWeight = lastSessionLogs.some(l => l.weight) ?
-        Math.round(lastSessionLogs.filter(l => l.weight).reduce((a, b) => a + b.weight, 0) / lastSessionLogs.filter(l => l.weight).length * 10) / 10
+function getLastSessionSummary(exerciseKey) {
+    const sessions = getPreviousExerciseSessions(exerciseKey);
+    if (!sessions.length) return null;
+    const logs = sessions[0].logs;
+    const avgReps = Math.round(logs.reduce((sum, log) => sum + (Number(log.reps) || 0), 0) / logs.length);
+    const weighted = logs.filter(log => Number(log.weight) > 0);
+    const rated = logs.filter(log => Number(log.rpe) > 0);
+    const avgWeight = weighted.length
+        ? Math.round(weighted.reduce((sum, log) => sum + Number(log.weight), 0) / weighted.length * 10) / 10
         : null;
-    const avgRPE = lastSessionLogs.some(l => l.rpe) ?
-        Math.round(lastSessionLogs.filter(l => l.rpe).reduce((a, b) => a + b.rpe, 0) / lastSessionLogs.filter(l => l.rpe).length * 10) / 10
+    const avgRPE = rated.length
+        ? Math.round(rated.reduce((sum, log) => sum + Number(log.rpe), 0) / rated.length * 10) / 10
         : null;
-
-    return { avgReps, avgWeight, avgRPE, count: sessions.size };
+    return { avgReps, avgWeight, avgRPE, count: sessions.length };
 }
 
 function attachWorkoutModeListeners(exercise, item, targetSets, isLastSet, isLastExercise) {
@@ -1553,6 +1769,12 @@ function attachWorkoutModeListeners(exercise, item, targetSets, isLastSet, isLas
         }
     });
 
+    // Programmed timer defined by workout.json.
+    $('#startProgramTimerBtn')?.addEventListener('click', () => {
+        const setup = getExerciseTimerSetup(exercise);
+        if (setup) openTimerModal(setup.duration, setup.label, setup.type, setup.config);
+    });
+
     // Rest timer
     $('#startRestBtn')?.addEventListener('click', () => {
         if (exercise.restSeconds) {
@@ -1563,7 +1785,7 @@ function attachWorkoutModeListeners(exercise, item, targetSets, isLastSet, isLas
                 resumeTimer();
                 $('#startRestBtn').innerHTML = '⏸ Pause Rest';
             } else {
-                openTimerModal(exercise.restSeconds, `${exercise.name} - Rest`, 'rest', () => {
+                openTimerModal(exercise.restSeconds, `${exercise.name} - Rest`, 'rest', {}, () => {
                     $('#startRestBtn').innerHTML = `⏱ Start Rest (${formatTime(exercise.restSeconds)})`;
                 });
             }
@@ -1638,7 +1860,12 @@ function saveSetLog(exercise) {
     const rpe = parseFloat($('#logRPE')?.value) || 0;
     const exerciseKey = getExerciseKey(State.currentWeek, State.currentDayIndex, exercise.id);
 
-    if (!reps || reps < 0) { alert('Enter valid reps'); return; }
+    if (!Number.isInteger(reps) || reps <= 0) { alert('Enter a whole-number rep count above zero'); return; }
+    if (rpe < 1 || rpe > 10) { alert('RPE must be between 1 and 10'); return; }
+    if (exercise.allowBackpackWeight && (!Number.isFinite(weight) || weight < 0 || weight > 50)) {
+        alert('Enter a valid weight between 0 and 50 kg.');
+        return;
+    }
 
     const logEntry = {
         reps,
@@ -1690,24 +1917,9 @@ function exitWorkoutMode() {
 }
 
 function finishWorkout() {
-    // Mark day complete if all exercises have at least one log
-    const day = State.program.schedule[State.currentDayIndex];
-    let allLogged = true;
-    day.sections.forEach(section => {
-        section.exercises.forEach(ex => {
-            const key = getExerciseKey(State.currentWeek, State.currentDayIndex, ex.id);
-            if (!State.exerciseLogs.has(key) || State.exerciseLogs.get(key).length === 0) {
-                allLogged = false;
-            }
-        });
-    });
-
+    const day = State.program?.schedule?.[State.currentDayIndex];
     exitWorkoutMode();
-    if (allLogged) {
-        setTimeout(() => markDayComplete(day), 300);
-    } else {
-        renderTodayView();
-    }
+    if (day) setTimeout(() => markDayComplete(day), 300);
 }
 
 // ========================================
@@ -1752,9 +1964,11 @@ function renderCalendarGrid() {
 
     // Day names
     let html = '';
-    ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach(name => {
-        html += `<div class="calendar-day-name">${name}</div>`;
-    });
+    const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const firstWeekday = new Date(weekStartDate + 'T00:00:00').getDay();
+    for (let i = 0; i < 7; i++) {
+        html += `<div class="calendar-day-name">${weekdayNames[(firstWeekday + i) % 7]}</div>`;
+    }
 
     // Days
     for (let i = 0; i < 7; i++) {
@@ -1802,39 +2016,31 @@ function renderHistoryView() {
     const main = $('#mainContent');
     if (!main) return;
 
-    // Calculate stats
-    const totalWorkouts = State.completedDays.size;
-    const totalExercisesLogged = State.exerciseLogs.size;
-    let totalSets = 0, totalReps = 0;
+    const totalWorkouts = [...State.completedDays].filter(key => /^w\d+_d\d+$/.test(key)).length;
+    let totalSets = 0;
+    let totalReps = 0;
     State.exerciseLogs.forEach(logs => {
-        logs.forEach(log => { totalSets++; totalReps += log.reps; });
+        logs.forEach(log => {
+            totalSets++;
+            totalReps += Number(log.reps) || 0;
+        });
     });
     const currentStreak = calculateStreak();
-
-    // Get progress data for tracked exercises
-    const trackedKeys = ['pullups', 'chinups', 'pushups', 'diamondPushups', 'explosivePushups', 'pikePushups', 'pseudoPlanchePushups', 'archerPushups', 'bulgarianSplitSquats', 'singleLegRDL', 'calfRaises', 'bicepsCurls', 'overheadPress', 'australianRows', 'commandoPullups', 'tuckPullups', 'pullupPyramid', 'pushupPyramid'];
 
     main.innerHTML = `
         <div class="history-view">
             <h2 style="margin-bottom: var(--space-lg);">History & Progress</h2>
-
-            <!-- Stats -->
             <div class="history-stats">
                 <div class="stat-card"><div class="stat-value">${totalWorkouts}</div><div class="stat-label">Workouts Done</div></div>
                 <div class="stat-card"><div class="stat-value">${currentStreak}</div><div class="stat-label">Current Streak</div></div>
                 <div class="stat-card"><div class="stat-value">${totalSets}</div><div class="stat-label">Total Sets</div></div>
                 <div class="stat-card"><div class="stat-value">${totalReps}</div><div class="stat-label">Total Reps</div></div>
             </div>
-
-            <!-- Progress Charts -->
             <div class="progress-charts" id="progressCharts"></div>
-
-            <!-- Session History -->
             <h3 style="margin: var(--space-xl) 0 var(--space-md); font-size: 1rem;">Recent Sessions</h3>
             <div class="history-list" id="historyList"></div>
         </div>
     `;
-
     renderProgressCharts();
     renderHistoryList();
 }
@@ -1900,35 +2106,38 @@ function renderProgressCharts() {
 }
 
 function getProgressData(progressKey) {
-    // Find all exercises with this progressKey and aggregate by week
-    const weeklyData = new Map(); // week -> { totalReps, totalSets, maxReps, totalWeight }
+    const weeklyData = new Map();
+
     State.exerciseLogs.forEach((logs, key) => {
-        // Find exercise definition to get progressKey
-        const exercise = findExerciseByProgressKey(progressKey);
-        if (!exercise) return;
+        const parsed = /^w(\d+)_d(\d+)_(.+)$/.exec(key);
+        if (!parsed) return;
+        const weekFromKey = Number(parsed[1]);
+        const dayIndex = Number(parsed[2]);
+        const exercise = findExercise(dayIndex, parsed[3]);
+        if (!exercise || exercise.progressKey !== progressKey) return;
 
         logs.forEach(log => {
-            const week = log.week;
+            const week = Number(log.week) || weekFromKey;
+            const reps = Number(log.reps);
+            if (!Number.isFinite(week) || !Number.isFinite(reps)) return;
             if (!weeklyData.has(week)) weeklyData.set(week, { reps: [], weights: [], sets: 0 });
-            const w = weeklyData.get(week);
-            w.reps.push(log.reps);
-            if (log.weight) w.weights.push(log.weight);
-            w.sets++;
+            const entry = weeklyData.get(week);
+            entry.reps.push(reps);
+            const weight = Number(log.weight);
+            if (Number.isFinite(weight) && weight > 0) entry.weights.push(weight);
+            entry.sets++;
         });
     });
 
-    // Convert to array sorted by week
-    const result = [];
-    for (const [week, data] of weeklyData.entries()) {
-        result.push({
-            week,
-            avgReps: Math.round(data.reps.reduce((a,b) => a+b, 0) / data.reps.length * 10) / 10,
-            maxReps: Math.max(...data.reps),
-            avgWeight: data.weights.length ? Math.round(data.weights.reduce((a,b) => a+b, 0) / data.weights.length * 10) / 10 : 0,
-            sets: data.sets
-        });
-    }
-    return result.sort((a,b) => a.week - b.week);
+    return [...weeklyData.entries()].map(([week, data]) => ({
+        week,
+        avgReps: Math.round(data.reps.reduce((a, b) => a + b, 0) / data.reps.length * 10) / 10,
+        maxReps: Math.max(...data.reps),
+        avgWeight: data.weights.length
+            ? Math.round(data.weights.reduce((a, b) => a + b, 0) / data.weights.length * 10) / 10
+            : 0,
+        sets: data.sets
+    })).sort((a, b) => a.week - b.week);
 }
 
 function findExerciseByProgressKey(progressKey) {
@@ -2035,21 +2244,29 @@ function renderHistoryList() {
     const list = $('#historyList');
     if (!list) return;
 
-    // Build session history from exercise logs
-    const sessions = new Map(); // "week_day" -> { date, exercises: [] }
+    const sessions = new Map();
     State.exerciseLogs.forEach((logs, key) => {
-        logs.forEach(log => {
-            const sessionKey = `w${log.week}_d${log.dayIndex}`;
-            if (!sessions.has(sessionKey)) {
-                const date = getDayDate(log.week, log.dayIndex);
-                sessions.set(sessionKey, { week: log.week, dayIndex: log.dayIndex, date, exercises: [] });
-            }
-            sessions.get(sessionKey).exercises.push(log);
-        });
+        const parsed = /^w(\d+)_d(\d+)_(.+)$/.exec(key);
+        if (!parsed) return;
+        const week = Number(parsed[1]);
+        const dayIndex = Number(parsed[2]);
+        const sessionKey = `w${week}_d${dayIndex}`;
+        if (!sessions.has(sessionKey)) {
+            sessions.set(sessionKey, {
+                week, dayIndex, date: getDayDate(week, dayIndex), exercises: []
+            });
+        }
+        logs.forEach(log => sessions.get(sessionKey).exercises.push({
+            ...log,
+            week: Number(log.week) || week,
+            dayIndex: Number.isInteger(log.dayIndex) ? log.dayIndex : dayIndex,
+            exerciseId: parsed[3]
+        }));
     });
 
-    // Sort by date descending
-    const sortedSessions = [...sessions.values()].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 20);
+    const sortedSessions = [...sessions.values()]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 20);
 
     if (sortedSessions.length === 0) {
         list.innerHTML = '<div class="empty-state" style="min-height: 20vh;"><p class="empty-message">No workout history yet. Start your first workout!</p></div>';
@@ -2059,9 +2276,8 @@ function renderHistoryList() {
     list.innerHTML = sortedSessions.map(session => {
         const dayData = State.program.schedule[session.dayIndex];
         const totalSets = session.exercises.length;
-        const totalReps = session.exercises.reduce((a,b) => a + b.reps, 0);
-        const duration = Math.round(totalSets * 2.5); // rough estimate
-
+        const totalReps = session.exercises.reduce((sum, log) => sum + (Number(log.reps) || 0), 0);
+        const duration = Math.round(totalSets * 2.5);
         return `
             <article class="history-day">
                 <header class="history-day-header">
@@ -2076,10 +2292,10 @@ function renderHistoryList() {
                 </header>
                 <div class="history-day-exercises">
                     ${session.exercises.map(log => {
-                        const ex = findExerciseByLog(log);
+                        const exercise = findExerciseByLog(log);
                         return `
                             <div class="history-exercise">
-                                <span class="history-exercise-name">${ex?.name || 'Exercise'}</span>
+                                <span class="history-exercise-name">${exercise?.name || 'Exercise'}</span>
                                 <span class="history-exercise-sets">${log.reps} reps ${log.weight ? '• ' + log.weight + 'kg' : ''} ${log.rpe ? '• RPE ' + log.rpe : ''}</span>
                             </div>
                         `;
@@ -2091,14 +2307,10 @@ function renderHistoryList() {
 }
 
 function findExerciseByLog(log) {
-    if (!State.program) return null;
-    const day = State.program.schedule[log.dayIndex];
-    if (!day) return null;
-    for (const section of day.sections) {
-        const ex = section.exercises.find(e => e.id === Object.keys(State.exerciseLogs).find(k => k.endsWith('_' + e.id))?.split('_').pop());
-        if (ex) return ex;
-    }
-    return null;
+    if (!State.program || !log) return null;
+    const dayIndex = Number(log.dayIndex);
+    if (!Number.isInteger(dayIndex) || !log.exerciseId) return null;
+    return findExercise(dayIndex, log.exerciseId);
 }
 
 // ========================================
@@ -2220,11 +2432,21 @@ function renderSettingsView() {
 
     // Event listeners
     $('#settingStartDate')?.addEventListener('change', (e) => {
-        State.settings.startDate = e.target.value || null;
+        if (e.target.value && Number.isNaN(new Date(e.target.value + 'T00:00:00').getTime())) {
+            alert('Please select a valid start date.');
+            e.target.value = State.settings.startDate || '2027-01-01';
+            return;
+        }
+        State.settings.startDate = e.target.value || '2027-01-01';
         saveToStorage('settings', State.settings);
+        const current = getCurrentWeekAndDay();
+        State.currentWeek = current.week;
+        State.currentDayIndex = current.dayIndex;
+        initializePeriodization();
         renderDayTabs();
         updateCurrentDateDisplay();
-        renderTodayView();
+        updateProgressRing();
+        switchView('today');
     });
 
     $('#settingReadiness')?.addEventListener('change', (e) => {
@@ -2251,7 +2473,8 @@ function renderSettingsView() {
         State.settings.dailyReminderEnabled = e.target.checked;
         saveToStorage('settings', State.settings);
         $('#reminderTimeRow').style.display = e.target.checked ? '' : 'none';
-        if (e.target.checked) setupDailyReminder();
+        if (e.target.checked) setupDailyReminder({ requestPermission: true });
+        else if (window.reminderTimeout) clearTimeout(window.reminderTimeout);
     });
 
     $('#settingReminderTime')?.addEventListener('change', (e) => {
@@ -2292,20 +2515,27 @@ function updateStorageInfo() {
     const info = $('#storageInfo');
     if (!info) return;
     const logsCount = State.exerciseLogs.size;
-    const completedCount = State.completedDays.size;
+    const completedCount = [...State.completedDays].filter(key => /^w\d+_d\d+$/.test(key)).length;
     const exercisesCount = State.completedExercises.size;
     info.textContent = `Stored: ${completedCount} days, ${exercisesCount} exercises checked, ${logsCount} exercises with logs.`;
 }
 
 function exportProgress() {
     const data = {
-        version: 2,
+        version: 3,
+        schemaVersion: STORAGE_VERSION,
         exportedAt: new Date().toISOString(),
         settings: State.settings,
         completedDays: [...State.completedDays],
         completedExercises: [...State.completedExercises],
         exerciseLogs: Object.fromEntries(State.exerciseLogs),
-        sessionHistory: State.sessionHistory
+        sessionHistory: State.sessionHistory,
+        bodyweightLogs: Object.fromEntries(State.bodyweightLogs),
+        painLogs: Object.fromEntries(State.painLogs),
+        readinessLogs: Object.fromEntries(State.readinessLogs),
+        periodization: State.periodization,
+        adherence: State.adherence,
+        deviceId: State.deviceId || null
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -2313,59 +2543,166 @@ function exportProgress() {
     a.href = url;
     a.download = `fighter-workout-backup-${getISODate(new Date())}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function importProgress(e) {
-    const file = e.target.files[0];
+async function importProgress(e) {
+    const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-        try {
-            const data = JSON.parse(event.target.result);
-            if (data.version !== 2) throw new Error('Incompatible backup version');
 
-            State.settings = { ...State.settings, ...data.settings };
-            State.completedDays = new Set(data.completedDays || []);
-            State.completedExercises = new Set(data.completedExercises || []);
-            State.exerciseLogs = new Map(Object.entries(data.exerciseLogs || {}));
-            State.sessionHistory = data.sessionHistory || [];
+    try {
+        if (file.size > 10 * 1024 * 1024) throw new Error('Backup file is too large (10 MB limit).');
+        const data = JSON.parse(await file.text());
+        const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+        const requireRecord = (value, name) => {
+            if (!isRecord(value)) throw new Error(`Backup field "${name}" must be an object.`);
+            return value;
+        };
+        const optionalRecord = (value, name) => {
+            if (value === undefined || value === null) return {};
+            return requireRecord(value, name);
+        };
+        const requireStringArray = (value, name) => {
+            if (!Array.isArray(value) || !value.every(item => typeof item === 'string')) {
+                throw new Error(`Backup field "${name}" must be an array of strings.`);
+            }
+            return value;
+        };
 
-            saveToStorage('settings', State.settings);
-            saveToStorage('completedDays', [...State.completedDays]);
-            saveToStorage('completedExercises', [...State.completedExercises]);
-            saveToStorage('exerciseLogs', Object.fromEntries(State.exerciseLogs));
-
-            alert('Progress imported successfully!');
-            renderSettingsView();
-            renderTodayView();
-            updateProgressRing();
-            updateDayTabs();
-        } catch (err) {
-            alert('Import failed: ' + err.message);
+        if (!isRecord(data) || ![2, 3].includes(data.version)) {
+            throw new Error('Unsupported or invalid backup format.');
         }
-    };
-    reader.readAsText(file);
-    e.target.value = ''; // Allow re-importing same file
+        const backupSettings = requireRecord(data.settings, 'settings');
+        const nextCompletedDays = requireStringArray(data.completedDays, 'completedDays');
+        const nextCompletedExercises = requireStringArray(data.completedExercises, 'completedExercises');
+        const nextSessionHistory = Array.isArray(data.sessionHistory) ? data.sessionHistory : null;
+        if (!nextSessionHistory) throw new Error('Backup field "sessionHistory" must be an array.');
+
+        const nextExerciseLogs = requireRecord(data.exerciseLogs, 'exerciseLogs');
+        for (const [key, logs] of Object.entries(nextExerciseLogs)) {
+            if (!/^w\d+_d\d+_.+$/.test(key) || !Array.isArray(logs)) {
+                throw new Error(`Invalid exercise log entry: ${key}`);
+            }
+            for (const log of logs) {
+                if (!isRecord(log) || !Number.isFinite(Number(log.reps)) || Number(log.reps) < 0) {
+                    throw new Error(`Invalid set log in ${key}`);
+                }
+                if (log.timestamp !== undefined && !Number.isFinite(Number(log.timestamp))) {
+                    throw new Error(`Invalid timestamp in ${key}`);
+                }
+            }
+        }
+
+        const bodyweightLogs = optionalRecord(data.bodyweightLogs, 'bodyweightLogs');
+        const painLogs = optionalRecord(data.painLogs, 'painLogs');
+        const readinessLogs = optionalRecord(data.readinessLogs, 'readinessLogs');
+        const periodization = data.periodization == null
+            ? State.periodization
+            : requireRecord(data.periodization, 'periodization');
+        const adherence = data.adherence == null
+            ? State.adherence
+            : requireRecord(data.adherence, 'adherence');
+
+        const nextSettings = { ...State.settings, ...backupSettings };
+        if (nextSettings.startDate && !/^\d{4}-\d{2}-\d{2}$/.test(nextSettings.startDate)) {
+            throw new Error('Backup contains an invalid program start date.');
+        }
+        if (data.deviceId !== undefined && data.deviceId !== null && typeof data.deviceId !== 'string') {
+            throw new Error('Backup contains an invalid device ID.');
+        }
+
+        const imported = {
+            schemaVersion: STORAGE_VERSION,
+            settings: nextSettings,
+            completedDays: nextCompletedDays,
+            completedExercises: nextCompletedExercises,
+            exerciseLogs: nextExerciseLogs,
+            sessionHistory: nextSessionHistory,
+            bodyweightLogs,
+            painLogs,
+            readinessLogs,
+            periodization,
+            adherence,
+            deviceId: data.deviceId || State.deviceId
+        };
+
+        // The storage layer replaces the state atomically; in-memory state changes only after commit.
+        await StorageManager.importFullState(imported);
+        State.settings = nextSettings;
+        State.completedDays = new Set(nextCompletedDays);
+        State.completedExercises = new Set(nextCompletedExercises);
+        State.exerciseLogs = new Map(Object.entries(nextExerciseLogs));
+        State.sessionHistory = nextSessionHistory;
+        State.bodyweightLogs = new Map(Object.entries(bodyweightLogs));
+        State.painLogs = new Map(Object.entries(painLogs));
+        State.readinessLogs = new Map(Object.entries(readinessLogs));
+        State.periodization = periodization;
+        State.adherence = adherence;
+        State.deviceId = imported.deviceId;
+
+        const current = getCurrentWeekAndDay();
+        State.currentWeek = current.week;
+        State.currentDayIndex = current.dayIndex;
+        State.currentView = 'today';
+        initializePeriodization();
+        renderDayTabs();
+        switchView('today');
+        updateProgressRing();
+        updateDayTabs();
+        alert('Progress imported successfully!');
+    } catch (error) {
+        alert('Import failed: ' + (error?.message || 'Invalid backup file.'));
+    } finally {
+        e.target.value = '';
+    }
 }
 
-function resetAllData() {
-    if (!confirm('⚠️ This will DELETE ALL your progress permanently. Are you sure?')) return;
+async function resetAllData() {
+    if (!confirm('⚠️ This will DELETE ALL your workout progress. Are you sure?')) return;
     if (!confirm('Last chance! This cannot be undone. Continue?')) return;
-
-    localStorage.clear();
-    State.completedDays.clear();
-    State.completedExercises.clear();
-    State.exerciseLogs.clear();
-    State.sessionHistory = [];
-    State.settings = { reducedMotion: prefersReducedMotion(), soundEnabled: true, vibrationEnabled: true, wakeLockEnabled: true, startDate: null, theme: 'dark' };
-    saveToStorage('settings', State.settings);
-
-    alert('All data reset. Starting fresh.');
-    renderSettingsView();
-    renderTodayView();
-    updateProgressRing();
-    updateDayTabs();
+    try {
+        stopTimer();
+        await StorageManager.clearAll();
+        if (window.reminderTimeout) clearTimeout(window.reminderTimeout);
+        State.completedDays = new Set();
+        State.completedExercises = new Set();
+        State.exerciseLogs = new Map();
+        State.sessionHistory = [];
+        State.bodyweightLogs = new Map();
+        State.painLogs = new Map();
+        State.readinessLogs = new Map();
+        State.periodization = {
+            currentBlock: 1, currentWeekInBlock: 1, blockHistory: [],
+            autoDeloadEnabled: true, progressionMode: 'auto'
+        };
+        State.adherence = {
+            weeklyTargetSessions: 4, minEffectiveDose: true, streakType: 'weekly',
+            currentWeekSessions: 0, weekStartDate: null, rescueWorkoutsCompleted: 0
+        };
+        State.settings = {
+            reducedMotion: prefersReducedMotion(),
+            soundEnabled: true, vibrationEnabled: true, wakeLockEnabled: true,
+            startDate: '2027-01-01', theme: 'dark',
+            dailyReminderEnabled: false, dailyReminderTime: '07:00',
+            showReadinessCheckin: true, bodyweightUnit: 'kg',
+            autoDeloadEnabled: true, weeklyTargetSessions: 4, showBlockProgress: true
+        };
+        State.deviceId = generateId('device');
+        State.workoutMode = {
+            active: false, exerciseQueue: [], currentIndex: 0, currentSet: 1,
+            targetSets: 0, restTimer: null, wakeLock: null
+        };
+        State.currentView = 'today';
+        const current = getCurrentWeekAndDay();
+        State.currentWeek = current.week;
+        State.currentDayIndex = current.dayIndex;
+        initializePeriodization();
+        alert('All workout data has been reset.');
+        location.reload();
+    } catch (error) {
+        console.error('[Reset] Could not clear workout data:', error);
+        alert('Reset failed. Please retry; data may not have been fully cleared.');
+    }
 }
 
 // ========================================
@@ -2374,64 +2711,89 @@ function resetAllData() {
 function openTimerModal(seconds, label, type = 'rest', config = {}, onComplete) {
     const modal = $('#timerModal');
     if (!modal) return;
+    const duration = Number(seconds);
+    if (!Number.isFinite(duration) || duration <= 0) return;
 
-    State.timer.targetDuration = seconds * 1000;
-    State.timer.remaining = seconds;
+    stopTimer();
+    State.timer = {
+        interval: null, startTime: 0, targetDuration: duration * 1000,
+        elapsedMs: 0, remaining: duration, isRunning: false, type,
+        config: { ...(config || {}) },
+        roundState: { current: 1, total: Number(config?.rounds) || 1, phase: 'work' },
+        onTick: null, onPhaseChange: null, onComplete: null
+    };
 
     $('#timerTitle').textContent = label;
-    updateTimerDisplay();
-
-    // Presets
+    const presetsEl = $('#timerPresets');
+    presetsEl.hidden = type !== 'rest';
     const presets = [30, 60, 90, 120, 180, 240, 300];
-    $('#timerPresets').innerHTML = presets.map(t => `
-        <button class="timer-preset-btn ${t === seconds ? 'active' : ''}" data-seconds="${t}">${formatTime(t)}</button>
+    presetsEl.innerHTML = presets.map(time => `
+        <button class="timer-preset-btn ${time === duration ? 'active' : ''}" data-seconds="${time}">${formatTime(time)}</button>
     `).join('');
 
     $$('#timerPresets .timer-preset-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-            $$('#timerPresets .timer-preset-btn').forEach(b => b.classList.remove('active'));
+            $$('#timerPresets .timer-preset-btn').forEach(item => item.classList.remove('active'));
             btn.classList.add('active');
-            const secs = parseInt(btn.dataset.seconds, 10);
+            const nextDuration = Number(btn.dataset.seconds);
             resetTimer();
-            State.timer.targetDuration = secs * 1000;
-            State.timer.remaining = secs;
+            State.timer.targetDuration = nextDuration * 1000;
+            State.timer.remaining = nextDuration;
             updateTimerDisplay();
         });
     });
 
-    // Start/Pause/Reset
-    $('#timerStart').onclick = () => {
+    const startButton = $('#timerStart');
+    const showStart = () => {
+        startButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Start</span>';
+    };
+    const showPause = () => {
+        startButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg><span>Pause</span>';
+    };
+
+    startButton.onclick = () => {
         if (State.timer.isRunning) {
             pauseTimer();
-            $('#timerStart').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Resume</span>';
-        } else {
-            startTimer({
-                duration: State.timer.remaining,
-                type,
-                config,
-                onComplete: () => {
-                    $('#timerStart').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Start</span>';
-                    if (onComplete) onComplete();
-                }
-            });
-            $('#timerStart').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg><span>Pause</span>';
+            startButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Resume</span>';
+            return;
         }
+        if (State.timer.elapsedMs > 0) {
+            resumeTimer();
+            if (State.timer.isRunning) showPause();
+            return;
+        }
+        startTimer({
+            duration: State.timer.targetDuration / 1000,
+            type,
+            config,
+            onComplete: () => {
+                showStart();
+                if (typeof onComplete === 'function') onComplete();
+            }
+        });
+        if (State.timer.isRunning) showPause();
     };
+
     $('#timerPause').onclick = () => {
         if (State.timer.isRunning) {
             pauseTimer();
-            $('#timerStart').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Resume</span>';
+            startButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Resume</span>';
         } else {
             resumeTimer();
-            $('#timerStart').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg><span>Pause</span>';
+            if (State.timer.isRunning) showPause();
         }
     };
     $('#timerReset').onclick = () => {
         resetTimer();
-        $('#timerStart').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Start</span>';
+        showStart();
     };
-    $('#closeTimer').onclick = () => { stopTimer(); closeModal('timerModal'); };
+    $('#closeTimer').onclick = () => {
+        stopTimer();
+        closeModal('timerModal');
+    };
 
+    showStart();
+    updateTimerDisplay();
     modal.hidden = false;
     setTimeout(() => $('#timerStart')?.focus(), 100);
 }
@@ -2608,26 +2970,21 @@ function showReadinessCheckin() {
 }
 
 function showReadinessFeedback(data) {
-    let message = '📋 Readiness saved. ';
+    let message = 'Readiness check-in saved. ';
     const total = data.sleepQuality + (11 - data.soreness) + data.energy + data.mood;
-    const avg = total / 4;
+    const average = total / 4;
 
-    if (avg >= 8) {
-        message += '🔥 You\'re primed! Push hard today.';
-    } else if (avg >= 6) {
-        message += '✅ Good to go. Train as planned.';
-    } else if (avg >= 4) {
-        message += '⚠️ Moderate readiness. Consider reducing volume 20% or focus on technique.';
+    if (average >= 8) {
+        message += 'Good readiness. Follow the planned session and keep your form controlled.';
+    } else if (average >= 6) {
+        message += 'Follow the planned session at a comfortable pace.';
+    } else if (average >= 4) {
+        message += 'Consider a lighter session or recovery-focused activity.';
     } else {
-        message += '🛑 Low readiness. Consider active recovery or mobility only. Listen to your body.';
+        message += 'Recovery may be the better choice today. Listen to your body and seek adult or coach guidance if you feel unwell.';
     }
-
-    // Also check sleep
     const sleepHours = data.sleepHours + data.sleepMins / 60;
-    if (sleepHours < 7) {
-        message += '\n💤 Sleep under 7h — prioritize recovery today.';
-    }
-
+    if (sleepHours < 7) message += '\nPrioritize sleep and recovery.';
     alert(message);
 }
 
@@ -3151,7 +3508,7 @@ function showProgramCompletion() {
     const modal = $('#completionModal');
     if (!modal) return;
 
-    const totalWorkouts = State.completedDays.size;
+    const totalWorkouts = [...State.completedDays].filter(key => /^w\d+_d\d+$/.test(key)).length;
     const totalSets = [...State.exerciseLogs.values()].flat().length;
     const totalReps = [...State.exerciseLogs.values()].flat().reduce((a, b) => a + b.reps, 0);
     const startDate = State.settings.startDate || '2027-01-01';
@@ -3181,10 +3538,12 @@ function showProgramCompletion() {
 // ========================================
 function exportWeeklyCSV(week) {
     const startDate = getProgramStartDate();
-    const weekStartOffset = (week - 1) * 7;
-    const weekStartDate = addDays(startDate, weekStartOffset);
-
-    let csv = 'Date,Day,Exercise,Sets,Reps,Weight(kg),RPE\n';
+    const weekStartDate = addDays(startDate, (week - 1) * 7);
+    const escapeCsv = value => {
+        const text = String(value ?? '');
+        return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const rows = [['Date', 'Day', 'Exercise', 'Set', 'Reps', 'Weight (kg)', 'RPE']];
 
     for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
         const dayDate = addDays(weekStartDate, dayIndex);
@@ -3192,23 +3551,34 @@ function exportWeeklyCSV(week) {
         if (!dayData || dayData.isRestDay) continue;
 
         dayData.sections.forEach(section => {
-            section.exercises.forEach(ex => {
-                const exKey = `w${week}_d${dayIndex}_${ex.id}`;
-                const logs = State.exerciseLogs.get(exKey) || [];
-                logs.filter(log => log.week === week).forEach(log => {
-                    csv += `${dayDate},Day ${dayIndex + 1} (${dayData.focus}),${ex.name},${log.setNum},${log.reps},${log.weight || ''},${log.rpe || ''}\n`;
+            section.exercises.forEach(exercise => {
+                const key = `w${week}_d${dayIndex}_${exercise.id}`;
+                const logs = State.exerciseLogs.get(key) || [];
+                logs.forEach(log => {
+                    // Older backups may not store week on each log; the Map key is authoritative.
+                    if (log.week !== undefined && Number(log.week) !== week) return;
+                    rows.push([
+                        dayDate,
+                        `Day ${dayIndex + 1} (${dayData.focus})`,
+                        exercise.name,
+                        log.setNum ?? '',
+                        log.reps ?? '',
+                        log.weight ?? '',
+                        log.rpe ?? ''
+                    ]);
                 });
             });
         });
     }
 
-    const blob = new Blob([csv], { type: 'text/csv' });
+    const csv = rows.map(row => row.map(escapeCsv).join(',')).join('\r\n') + '\r\n';
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `fighter-workout-week-${week}-${weekStartDate}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `fighter-workout-week-${week}-${weekStartDate}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // ========================================
@@ -3272,7 +3642,9 @@ function handleKeydown(e) {
         // View switching with numbers
         if (e.key >= '1' && e.key <= '5') {
             const views = ['today', 'calendar', 'workout', 'history', 'settings'];
-            switchView(views[parseInt(e.key) - 1]);
+            const selectedView = views[parseInt(e.key) - 1];
+            if (selectedView === 'workout') showPainCheck();
+            else switchView(selectedView);
         }
 
         // Arrow keys for day navigation (when in today view)
@@ -3397,36 +3769,29 @@ function applyReadinessScaling(dayPlan, readinessScore) {
     if (!dayPlan || dayPlan.isRestDay) return dayPlan;
 
     let volumeMult = 1.0;
-    let intensityMult = 1.0;
-    let notes = [];
-
-    if (readinessScore < 4) {        // Low
+    const notes = [];
+    if (readinessScore < 4) {
         volumeMult = 0.7;
-        intensityMult = 0.8;
-        notes.push('🛑 Low readiness: -30% volume, -20% intensity, added mobility');
-    } else if (readinessScore < 6) { // Moderate
+        notes.push('Low readiness: consider a lighter session and prioritize recovery.');
+    } else if (readinessScore < 6) {
         volumeMult = 0.85;
-        intensityMult = 0.9;
-        notes.push('⚠️ Moderate readiness: -15% volume, focus on technique');
-    } else if (readinessScore >= 8) { // Primed
-        volumeMult = 1.1;
-        intensityMult = 1.05;
-        notes.push('🔥 Primed: +10% volume, optional challenge set on main lifts');
+        notes.push('Moderate readiness: keep the session controlled and focus on technique.');
+    } else if (readinessScore >= 8) {
+        notes.push('Good readiness: follow the planned session; no extra sets are added.');
     }
-
-    if (volumeMult === 1.0 && intensityMult === 1.0) return dayPlan;
+    if (volumeMult === 1.0) return dayPlan;
 
     return {
         ...dayPlan,
         sections: dayPlan.sections.map(section => ({
             ...section,
-            exercises: section.exercises.map(ex => {
-                const scaled = { ...ex };
-                const setsMatch = ex.sets.match(/^(\d+)\s*[×x]/);
+            exercises: section.exercises.map(exercise => {
+                const scaled = { ...exercise };
+                const setsMatch = exercise.sets.match(/^(\d+)\s*[×x]/);
                 if (setsMatch) {
                     const baseSets = parseInt(setsMatch[1], 10);
                     const newSets = Math.max(1, Math.round(baseSets * volumeMult));
-                    scaled.sets = ex.sets.replace(/^\d+/, newSets.toString());
+                    scaled.sets = exercise.sets.replace(/^\d+/, newSets.toString());
                 }
                 scaled.readinessNote = notes.join('; ');
                 return scaled;
@@ -3472,51 +3837,29 @@ function advanceBlock(action) {
 // ADHERENCE SYSTEM
 // ========================================
 function checkWeeklyConsistency() {
-    const startDate = State.settings.startDate || '2027-01-01';
-    const today = getISODate(new Date());
-    const weekStartDate = State.adherence.weekStartDate || addDays(startDate, (State.currentWeek - 1) * 7);
-
-    // Check if we're in a new week
-    const daysSinceWeekStart = daysBetween(weekStartDate, today);
-    if (daysSinceWeekStart >= 7) {
-        // New week - reset counter
-        State.adherence.currentWeekSessions = 0;
-        State.adherence.weekStartDate = addDays(weekStartDate, 7);
-        saveToStorage('adherence', State.adherence);
-    }
-
-    // Count completed sessions this week
+    State.adherence.weekStartDate = getDayDate(State.currentWeek, 0);
     let sessions = 0;
     for (let i = 0; i < 7; i++) {
-        const dayKey = `w${State.currentWeek}_d${i}`;
-        if (State.completedDays.has(dayKey)) sessions++;
+        if (State.completedDays.has(getDayKey(State.currentWeek, i))) sessions++;
     }
     State.adherence.currentWeekSessions = sessions;
     saveToStorage('adherence', State.adherence);
-
-    return {
-        completed: sessions,
-        target: State.adherence.weeklyTargetSessions,
-        percentage: Math.round((sessions / State.adherence.weeklyTargetSessions) * 100)
-    };
+    const target = Math.max(1, Number(State.adherence.weeklyTargetSessions) || 1);
+    return { completed: sessions, target, percentage: Math.min(100, Math.round((sessions / target) * 100)) };
 }
 
 function logRestDay(reason) {
-    const today = getISODate(new Date());
+    if (!['planned', 'low_readiness', 'other'].includes(reason)) return;
     const { week, dayIndex } = getCurrentWeekAndDay();
-    const dayKey = `w${week}_d${dayIndex}`;
-
-    // Mark as completed with rest reason
-    State.completedDays.add(dayKey + '_rest_' + reason);
+    const dayKey = getDayKey(week, dayIndex);
+    State.completedDays.add(dayKey);
     saveToStorage('completedDays', [...State.completedDays]);
-
-    // Count toward weekly consistency if planned
     if (reason === 'planned' || reason === 'low_readiness') {
-        State.adherence.currentWeekSessions++;
+        State.adherence.currentWeekSessions = Number(State.adherence.currentWeekSessions || 0) + 1;
         saveToStorage('adherence', State.adherence);
     }
-
     updateDayTabs();
+    updateProgressRing();
     renderMainContent();
 }
 
@@ -3588,6 +3931,64 @@ function getRescueWorkout(type = 'full') {
     return workouts[type] || workouts.full;
 }
 
+function showRescueWorkoutModal(type = 'full') {
+    let modal = $('#rescueWorkoutModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.className = 'modal-overlay';
+        modal.id = 'rescueWorkoutModal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'rescueWorkoutTitle');
+        modal.innerHTML = `
+            <div class="modal modal-lg">
+                <div class="modal-header">
+                    <h2 id="rescueWorkoutTitle">Alternative Session</h2>
+                    <button class="modal-close" id="closeRescueWorkout" aria-label="Close">&times;</button>
+                </div>
+                <div class="modal-body" id="rescueWorkoutContent"></div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+        modal.addEventListener('click', event => {
+            if (event.target === modal) modal.hidden = true;
+        });
+        $('#closeRescueWorkout')?.addEventListener('click', () => { modal.hidden = true; });
+    }
+
+    const workout = getRescueWorkout(type);
+    const content = $('#rescueWorkoutContent');
+    const options = [
+        ['full', 'Full body'], ['upper', 'Upper body'],
+        ['lower', 'Lower body'], ['core', 'Core & mobility']
+    ];
+    content.innerHTML = `
+        <p class="backup-info">Choose one option as an alternative to the planned session, not an extra session to add on top.</p>
+        <div class="backup-btns" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-sm);margin:var(--space-md) 0;">
+            ${options.map(([key, label]) => `<button type="button" class="btn ${key === type ? 'btn-primary' : 'btn-secondary'}" data-rescue-type="${key}">${label}</button>`).join('')}
+        </div>
+        <section>
+            <h3>${workout.name}</h3>
+            ${workout.sections.map(section => `
+                <div class="section">
+                    <h4 class="section-title">${section.icon} ${section.name}</h4>
+                    ${section.exercises.map(exercise => `
+                        <article class="history-exercise" style="padding:var(--space-sm) 0;border-bottom:1px solid var(--border-primary);">
+                            <strong>${exercise.name}</strong>
+                            <div class="exercise-meta-row">${exercise.sets} • Rest: ${exercise.restSeconds} sec</div>
+                            <div class="detail-description">${exercise.description}</div>
+                        </article>
+                    `).join('')}
+                </div>
+            `).join('')}
+        </section>
+    `;
+    $('[data-rescue-type]', content).forEach(button => {
+        button.addEventListener('click', () => showRescueWorkoutModal(button.dataset.rescueType));
+    });
+    modal.hidden = false;
+}
+
 // ========================================
 // ERROR BOUNDARY & FALLBACK UI
 // ========================================
@@ -3621,16 +4022,13 @@ function showErrorFallback(error) {
     });
 
     $('#clearDataBtn')?.addEventListener('click', async () => {
-        if (confirm('This will clear ALL local data and restart fresh. Are you sure?')) {
-            localStorage.clear();
-            if (StorageManager.db) {
-                // Clear IndexedDB
-                const db = StorageManager.db;
-                const tx = db.transaction(['state', 'backups'], 'readwrite');
-                tx.objectStore('state').clear();
-                tx.objectStore('backups').clear();
-            }
+        if (!confirm('This will clear all Fighter Workout data. Are you sure?')) return;
+        try {
+            await StorageManager.clearAll();
             location.reload();
+        } catch (resetError) {
+            console.error('[Reset] Recovery reset failed:', resetError);
+            alert('Could not clear app data. Please retry.');
         }
     });
 }
@@ -3638,27 +4036,35 @@ function showErrorFallback(error) {
 // ========================================
 // SERVICE WORKER UPDATE LISTENER
 // ========================================
-function setupSWUpdateListener() {
-    if (!('serviceWorker' in navigator)) return;
+function setupSWUpdateListener(registration) {
+    if (!('serviceWorker' in navigator) || !registration) return;
+
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    const checkWaitingWorker = () => {
+        if (registration.waiting && navigator.serviceWorker.controller) showUpdateToast();
+    };
+
+    registration.addEventListener('updatefound', () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                showUpdateToast();
+            }
+        });
+    });
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-        // Controller changed - new SW active
-        showUpdateToast();
+        if (hadController) showUpdateToast();
+        hadController = true;
     });
 
-    // Listen for messages from SW
-    navigator.serviceWorker.addEventListener('message', (event) => {
-        if (event.data?.type === 'update-available') {
-            showUpdateToast();
-        }
-    });
-
-    // Check for updates periodically
+    checkWaitingWorker();
     setInterval(() => {
-        navigator.serviceWorker.register('sw.js', { scope: './' })
-            .then(reg => reg.update())
-            .catch(() => {});
-    }, 60 * 60 * 1000); // Every hour
+        registration.update()
+            .then(checkWaitingWorker)
+            .catch(error => console.warn('[PWA] Update check failed:', error));
+    }, 60 * 60 * 1000);
 }
 
 function showUpdateToast() {
@@ -3668,7 +4074,7 @@ function showUpdateToast() {
     const toast = document.createElement('div');
     toast.id = 'updateToast';
     toast.style.cssText = `
-        position: fixed; bottom: 100px; left: var(--space-md); right: var(--space.md);
+        position: fixed; bottom: 100px; left: var(--space-md); right: var(--space-md);
         max-width: 400px; margin: 0 auto; z-index: 1000;
         background: var(--bg-secondary); border: 1px solid var(--accent-primary);
         border-radius: var(--radius-lg); padding: var(--space-md);
@@ -3683,11 +4089,14 @@ function showUpdateToast() {
     `;
     document.body.appendChild(toast);
 
-    $('#toastReloadBtn')?.addEventListener('click', () => {
-        navigator.serviceWorker.getRegistrations().then(regs => {
-            regs.forEach(reg => reg.unregister());
-        });
-        location.reload();
+    $('#toastReloadBtn')?.addEventListener('click', async () => {
+        const registration = await navigator.serviceWorker?.getRegistration();
+        if (registration?.waiting) {
+            navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+            registration.waiting.postMessage({ type: 'skipWaiting' });
+        } else {
+            location.reload();
+        }
     });
 
     $('#toastDismissBtn')?.addEventListener('click', () => {
@@ -3805,10 +4214,7 @@ async function initCore() {
     checkAndShowReadiness();
 
     // Check for program completion
-    setTimeout(() => checkProgramCompletion(), 2000);
-
-    // Setup SW update listener
-    setupSWUpdateListener();
+    setTimeout(showProgramCompletion, 2000);
 
     renderMainContent();
 
@@ -3851,7 +4257,8 @@ async function initCore() {
     // Service Worker registration (relative path for GitHub Pages)
     if ('serviceWorker' in navigator) {
         try {
-            await navigator.serviceWorker.register('sw.js', { scope: './' });
+            const registration = await navigator.serviceWorker.register('sw.js', { scope: './' });
+            setupSWUpdateListener(registration);
         } catch (e) { /* SW optional */ }
     }
 

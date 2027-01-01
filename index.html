@@ -260,13 +260,5 @@
     </div>
 
     <script type="module" src="assets/js/app.js"></script>
-    <script>
-        // Register Service Worker with relative path for GitHub Pages
-        if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('sw.js', { scope: './' })
-                .then(reg => console.log('[SW] Registered:', reg.scope))
-                .catch(err => console.log('[SW] Registration failed:', err));
-        }
-    </script>
 </body>
 </html>

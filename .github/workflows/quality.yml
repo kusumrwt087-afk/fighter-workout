@@ -1,0 +1,33 @@
+name: Quality Checks
+
+'on':
+  push:
+    branches:
+      - main
+      - fix/comprehensive-audit-2027-01
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Static and program-data checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch the exact commit
+        run: |
+          git init
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Check application JavaScript syntax
+        run: node --check assets/js/app.js
+      - name: Check service-worker JavaScript syntax
+        run: node --check sw.js
+      - name: Validate workout JSON
+        run: node -e "JSON.parse(require('node:fs').readFileSync('assets/data/workout.json', 'utf8')); console.log('Workout JSON: valid')"
+      - name: Run smoke and regression tests
+        run: node --test tests/smoke.test.cjs
