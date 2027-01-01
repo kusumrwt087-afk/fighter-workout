@@ -133,7 +133,7 @@ test('readiness does not add extra workout volume', () => {
 });
 
 test('service-worker update checks only report a real waiting worker', () => {
-    assert.match(sw, /return !!reg\.waiting/);
+    assert.match(sw, /return Boolean\(registration\.waiting\)/);
     assert.doesNotMatch(sw, /return !!reg;/);
     assert.match(sw, /fighter-workout-v8/);
     assert.equal((html.match(/serviceWorker\.register/g) || []).length, 0);
