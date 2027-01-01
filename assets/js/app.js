@@ -205,16 +205,21 @@ const StorageManager = {
     },
 
     async getAllKeys() {
-        if (!this.db) {
-            return Object.keys(localStorage).filter(k => k.startsWith(STORAGE_PREFIX));
-        }
-        return new Promise((resolve, reject) => {
+        // Merge both stores: older app versions may have data only in localStorage
+        // while a fresh IndexedDB database already exists.
+        const localKeys = Object.keys(localStorage)
+            .filter(key => key.startsWith(STORAGE_PREFIX))
+            .map(key => key.slice(STORAGE_PREFIX.length));
+        if (!this.db) return [...new Set(localKeys)];
+
+        const idbKeys = await new Promise((resolve, reject) => {
             const tx = this.db.transaction('state', 'readonly');
             const store = tx.objectStore('state');
             const request = store.getAllKeys();
-            request.onsuccess = () => resolve(request.result.map(k => k.replace(STORAGE_PREFIX, '')));
+            request.onsuccess = () => resolve(request.result.map(key => String(key).slice(STORAGE_PREFIX.length)));
             request.onerror = () => reject(request.error);
         });
+        return [...new Set([...idbKeys, ...localKeys])];
     },
 
     async createBackup() {
