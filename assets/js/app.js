@@ -4031,7 +4031,6 @@ function showErrorFallback(error) {
             alert('Could not clear app data. Please retry.');
         }
     });
-}    });
 }
 
 // ========================================
