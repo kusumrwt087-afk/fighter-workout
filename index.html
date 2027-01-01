@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fighter Workout System - 7 Day Program</title>
+    <link rel="stylesheet" href="assets/css/style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-content">
+                <div class="logo">
+                    <span class="logo-icon">🥊</span>
+                    <h1>Fighter Workout System</h1>
+                </div>
+                <div class="header-meta">
+                    <div class="date-display" id="currentDate"></div>
+                    <div class="progress-ring" id="progressRing">
+                        <svg class="progress-svg" width="60" height="60">
+                            <circle class="progress-bg" cx="30" cy="30" r="26"></circle>
+                            <circle class="progress-fill" cx="30" cy="30" r="26" id="progressCircle"></circle>
+                        </svg>
+                        <span class="progress-text" id="progressText">0/7</span>
+                    </div>
+                </div>
+            </div>
+            <nav class="day-nav" id="dayNav" role="tablist" aria-label="Workout days"></nav>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main" id="mainContent" role="main">
+            <!-- Day content will be injected here -->
+        </main>
+
+        <!-- Bottom Navigation (Mobile) -->
+        <nav class="bottom-nav" id="bottomNav" role="tablist" aria-label="Quick day navigation"></nav>
+
+        <!-- Timer Modal -->
+        <div class="modal-overlay" id="timerModal" role="dialog" aria-modal="true" aria-labelledby="timerTitle" hidden>
+            <div class="modal">
+                <div class="modal-header">
+                    <h2 id="timerTitle">Rest Timer</h2>
+                    <button class="modal-close" id="closeTimer" aria-label="Close timer">&times;</button>
+                </div>
+                <div class="timer-display" id="timerDisplay">00:00</div>
+                <div class="timer-controls">
+                    <button class="btn btn-secondary" id="timerPause">Pause</button>
+                    <button class="btn btn-danger" id="timerReset">Reset</button>
+                    <button class="btn btn-primary" id="timerStart">Start</button>
+                </div>
+                <div class="timer-presets" id="timerPresets"></div>
+            </div>
+        </div>
+
+        <!-- Exercise Detail Modal -->
+        <div class="modal-overlay" id="exerciseModal" role="dialog" aria-modal="true" aria-labelledby="exerciseModalTitle" hidden>
+            <div class="modal modal-lg">
+                <div class="modal-header">
+                    <h2 id="exerciseModalTitle">Exercise Details</h2>
+                    <button class="modal-close" id="closeExerciseModal" aria-label="Close exercise details">&times;</button>
+                </div>
+                <div class="exercise-detail" id="exerciseDetailContent"></div>
+            </div>
+        </div>
+
+        <!-- Complete Day Celebration -->
+        <div class="modal-overlay" id="celebrationModal" role="dialog" aria-modal="true" aria-labelledby="celebrationTitle" hidden>
+            <div class="modal celebration-modal">
+                <div class="celebration-icon">🏆</div>
+                <h2 id="celebrationTitle">Day Complete!</h2>
+                <p class="celebration-message" id="celebrationMessage"></p>
+                <div class="celebration-stats" id="celebrationStats"></div>
+                <button class="btn btn-primary btn-lg" id="celebrationClose">Continue</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="assets/js/app.js"></script>
+</body>
+</html>
