@@ -1353,7 +1353,8 @@ function getExerciseTimerSetup(exercise) {
         };
     }
 
-    if (!['rounds', 'intervals'].includes(exercise.timerType)) return null;
+    // Only conditioning-style intervals are exposed here; round-based combat drills stay unlaunched.
+    if (exercise.timerType !== 'intervals') return null;
     const workSeconds = Number(source.workSeconds);
     const restSeconds = Number(source.restSeconds);
     const rounds = Math.floor(Number(source.rounds));
