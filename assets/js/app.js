@@ -6,7 +6,7 @@
 // ========================================
 // STORAGE VERSION & SCHEMA
 // ========================================
-const STORAGE_VERSION = 3;
+const STORAGE_VERSION = 4;
 const STORAGE_PREFIX = 'fighter_';
 
 // ========================================
@@ -332,6 +332,10 @@ const migrations = {
         if (!state.deviceId) {
             state.deviceId = 'device_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
         }
+        // Normalize start date: program starts from 2027-01-01
+        if (state.settings && state.settings.startDate && state.settings.startDate < '2027-01-01') {
+            state.settings.startDate = '2027-01-01';
+        }
         // Ensure blockHistory has proper structure
         if (state.periodization?.blockHistory) {
             state.periodization.blockHistory = state.periodization.blockHistory.map(b => ({
@@ -342,6 +346,13 @@ const migrations = {
                 completed: b.completed ?? false,
                 notes: b.notes ?? ''
             }));
+        }
+        return state;
+    },
+    4: (state) => {
+        // v4: Normalize program start date to 2027-01-01
+        if (state.settings && state.settings.startDate && state.settings.startDate < '2027-01-01') {
+            state.settings.startDate = '2027-01-01';
         }
         return state;
     }
