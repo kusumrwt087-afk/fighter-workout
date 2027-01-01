@@ -901,34 +901,35 @@ function renderDayTabs() {
     const nav = $('#dayNav');
     if (!nav || !State.program) return;
 
-    const { week, dayIndex: todayDayIndex } = getCurrentWeekAndDay();
-    State.currentWeek = week;
-    State.currentDayIndex = todayDayIndex;
-
+    const selectedWeek = Math.max(1, Number(State.currentWeek) || 1);
+    const today = getCurrentWeekAndDay();
     nav.innerHTML = '';
-    State.program.schedule.forEach((day, index) => {
-        const isActive = index === State.currentDayIndex && week === State.currentWeek;
-        const isCompleted = isDayCompleted(week, index);
-        const isToday = index === todayDayIndex && week === State.currentWeek;
 
+    State.program.schedule.forEach((day, index) => {
+        const isActive = index === State.currentDayIndex;
+        const isCompleted = isDayCompleted(selectedWeek, index);
+        const isToday = index === today.dayIndex && selectedWeek === today.week;
         const tab = document.createElement('button');
         tab.className = `day-tab ${isActive ? 'active' : ''} ${isCompleted ? 'completed' : ''} ${isToday ? 'today' : ''}`;
         tab.dataset.dayIndex = index;
-        tab.dataset.week = week;
+        tab.dataset.week = selectedWeek;
         tab.setAttribute('role', 'tab');
         tab.setAttribute('aria-selected', isActive);
-        tab.setAttribute('aria-label', `Week ${week}, Day ${day.day}: ${day.focus}`);
+        tab.setAttribute('aria-label', `Week ${selectedWeek}, Day ${day.day}: ${day.focus}`);
         tab.innerHTML = `
             <span class="day-tab-number">Day ${day.day}</span>
             <span class="day-tab-label">${day.focus.split(' ')[0]}</span>
             ${isCompleted ? '<span class="day-tab-check" aria-hidden="true">✓</span>' : ''}
         `;
-        tab.addEventListener('click', () => switchDay(index, week));
+        tab.addEventListener('click', () => switchDay(index, selectedWeek));
         nav.appendChild(tab);
     });
 
     const activeTab = nav.querySelector('.day-tab.active');
-    if (activeTab) activeTab.scrollIntoView({ behavior: 'smooth', inline: 'center' });
+    if (activeTab) activeTab.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        inline: 'center'
+    });
 }
 
 function updateDayTabs() {
@@ -1018,6 +1019,7 @@ function switchDay(dayIndex, week = State.currentWeek) {
         btn.classList.toggle('active', btn.dataset.view === 'today');
         btn.setAttribute('aria-selected', btn.dataset.view === 'today');
     });
+    renderDayTabs();
     updateDayTabs();
     updateCurrentDateDisplay();
     renderMainContent();
@@ -1266,11 +1268,43 @@ function renderSection(section) {
     `;
 }
 
+function getExerciseTimerSetup(exercise) {
+    if (!exercise?.timerType) return null;
+
+    if (exercise.timerType === 'emom' && exercise.emomConfig) {
+        const minutes = Math.floor(Number(exercise.emomConfig.minutes));
+        if (!Number.isFinite(minutes) || minutes < 1 || minutes > 60) return null;
+        return {
+            type: 'emom',
+            duration: minutes * 60,
+            config: { workSeconds: 60, restSeconds: 0, rounds: minutes },
+            label: `EMOM • ${minutes} min`
+        };
+    }
+
+    const source = exercise.roundsConfig || exercise.intervalsConfig;
+    if (!source || !['rounds', 'intervals'].includes(exercise.timerType)) return null;
+    const workSeconds = Number(source.workSeconds);
+    const restSeconds = Number(source.restSeconds);
+    const rounds = Math.floor(Number(source.rounds));
+    if (!Number.isFinite(workSeconds) || workSeconds <= 0 ||
+        !Number.isFinite(restSeconds) || restSeconds < 0 ||
+        !Number.isFinite(rounds) || rounds < 1 || rounds > 100) return null;
+
+    return {
+        type: exercise.timerType,
+        duration: rounds * workSeconds + (rounds - 1) * restSeconds,
+        config: { workSeconds, restSeconds, rounds },
+        label: `${exercise.timerType === 'rounds' ? 'Rounds' : 'Intervals'} • ${rounds} rounds`
+    };
+}
+
 function renderExerciseCard(exercise, number) {
     const week = State.currentWeek;
     const dayIndex = State.currentDayIndex;
     const completed = isExerciseCompleted(week, dayIndex, exercise.id);
-    const hasRest = exercise.restSeconds && exercise.restSeconds > 0;
+    const hasRest = Number(exercise.restSeconds) > 0;
+    const programTimer = getExerciseTimerSetup(exercise);
     const exerciseKey = getExerciseKey(week, dayIndex, exercise.id);
 
     // Get last logged reps/weight for display
@@ -1294,6 +1328,11 @@ function renderExerciseCard(exercise, number) {
                     ${hasRest ? `
                         <button class="exercise-rest-btn" data-rest-seconds="${exercise.restSeconds}" data-rest-label="${exercise.name} - Rest" aria-label="Start rest timer for ${exercise.name}">
                             ⏱ ${formatTime(exercise.restSeconds)}
+                        </button>
+                    ` : ''}
+                    ${programTimer ? `
+                        <button class="exercise-rest-btn exercise-program-timer-btn" data-exercise-id="${exercise.id}" aria-label="Start ${programTimer.label} timer for ${exercise.name}">
+                            ▶ ${programTimer.type.toUpperCase()}
                         </button>
                     ` : ''}
                     <button class="btn-icon ${completed ? 'completed' : ''}" data-exercise-key="${exerciseKey}" aria-label="${completed ? 'Mark incomplete' : 'Mark complete'}" aria-pressed="${completed}">
@@ -1321,11 +1360,10 @@ function renderExerciseCard(exercise, number) {
 }
 
 function getLastLog(exerciseKey) {
-    const logs = State.exerciseLogs.get(exerciseKey);
-    if (!logs || logs.length === 0) return null;
-    // Return most recent session's aggregate
-    const latest = logs.reduce((max, log) => log.timestamp > max.timestamp ? log : max);
-    return latest;
+    const sessions = getPreviousExerciseSessions(exerciseKey);
+    if (!sessions.length) return null;
+    return sessions[0].logs.reduce((latest, log) =>
+        !latest || Number(log.timestamp) > Number(latest.timestamp) ? log : latest, null);
 }
 
 function attachExerciseListeners(day) {
@@ -1338,8 +1376,18 @@ function attachExerciseListeners(day) {
         });
     });
 
-    // Rest timer buttons
-    $$('.exercise-rest-btn').forEach(btn => {
+    // Programmed timers defined in workout.json.
+    $('.exercise-program-timer-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const exercise = findExercise(State.currentDayIndex, btn.dataset.exerciseId);
+            const setup = getExerciseTimerSetup(exercise);
+            if (setup) openTimerModal(setup.duration, setup.label, setup.type, setup.config);
+        });
+    });
+
+    // Rest timer buttons.
+    $('.exercise-rest-btn:not(.exercise-program-timer-btn)').forEach(btn => {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const seconds = parseInt(btn.dataset.restSeconds, 10);
@@ -1505,9 +1553,10 @@ function renderWorkoutMode() {
                 <!-- Actions -->
                 <div class="workout-actions">
                     <div class="workout-main-actions">
-                        <button class="btn btn-primary btn-xl" id="startRestBtn" ${exercise.restSeconds ? '' : 'disabled'}>
-                            ${State.timer.isRunning && State.timer.type === 'rest' ? '⏸ Pause Rest' : `⏱ Start Rest (${formatTime(exercise.restSeconds || 0)})`}
+                        <button class="btn btn-primary btn-xl" id="startRestBtn" ${Number(exercise.restSeconds) > 0 ? '' : 'disabled'}>
+                            ${State.timer.isRunning && State.timer.type === 'rest' ? '⏸ Pause Rest' : `⏱ Start Rest (${formatTime(Number(exercise.restSeconds) || 0)})`}
                         </button>
+                        ${getExerciseTimerSetup(exercise) ? '<button class="btn btn-secondary btn-xl" id="startProgramTimerBtn">▶ Start ' + getExerciseTimerSetup(exercise).type.toUpperCase() + '</button>' : ''}
                         <button class="btn btn-success btn-xl" id="logSetBtn">✅ Log Set ${currentSet}</button>
                     </div>
                     <div class="workout-secondary-actions">
@@ -1568,31 +1617,51 @@ function buildWorkoutQueue() {
     State.workoutMode.currentSet = 1;
 }
 
-function getLastSessionSummary(exerciseKey) {
-    const logs = State.exerciseLogs.get(exerciseKey) || [];
-    if (logs.length === 0) return null;
+function getExerciseKeyParts(exerciseKey) {
+    const match = /^w(\d+)_d(\d+)_(.+)$/.exec(exerciseKey || '');
+    if (!match) return null;
+    return { week: Number(match[1]), dayIndex: Number(match[2]), exerciseId: match[3] };
+}
 
-    // Group by session (date)
-    const sessions = new Map();
-    logs.forEach(log => {
-        const date = new Date(log.timestamp).toDateString();
-        if (!sessions.has(date)) sessions.set(date, []);
-        sessions.get(date).push(log);
+function getPreviousExerciseSessions(exerciseKey) {
+    const current = getExerciseKeyParts(exerciseKey);
+    if (!current) return [];
+    const targetExercise = findExercise(current.dayIndex, current.exerciseId);
+    if (!targetExercise) return [];
+    const currentDate = getDayDate(current.week, current.dayIndex);
+    const sessions = [];
+
+    State.exerciseLogs.forEach((logs, key) => {
+        if (key === exerciseKey) return;
+        const parts = getExerciseKeyParts(key);
+        if (!parts) return;
+        const otherExercise = findExercise(parts.dayIndex, parts.exerciseId);
+        if (!otherExercise) return;
+        const sameExercise = targetExercise.progressKey
+            ? otherExercise.progressKey === targetExercise.progressKey
+            : otherExercise.name === targetExercise.name;
+        if (!sameExercise) return;
+        const date = getDayDate(parts.week, parts.dayIndex);
+        if (date >= currentDate || !Array.isArray(logs) || !logs.length) return;
+        sessions.push({ date, logs });
     });
+    return sessions.sort((a, b) => b.date.localeCompare(a.date));
+}
 
-    const lastSessionDate = [...sessions.keys()].pop();
-    const lastSessionLogs = sessions.get(lastSessionDate);
-    if (!lastSessionLogs) return null;
-
-    const avgReps = Math.round(lastSessionLogs.reduce((a, b) => a + b.reps, 0) / lastSessionLogs.length);
-    const avgWeight = lastSessionLogs.some(l => l.weight) ?
-        Math.round(lastSessionLogs.filter(l => l.weight).reduce((a, b) => a + b.weight, 0) / lastSessionLogs.filter(l => l.weight).length * 10) / 10
+function getLastSessionSummary(exerciseKey) {
+    const sessions = getPreviousExerciseSessions(exerciseKey);
+    if (!sessions.length) return null;
+    const logs = sessions[0].logs;
+    const avgReps = Math.round(logs.reduce((sum, log) => sum + (Number(log.reps) || 0), 0) / logs.length);
+    const weighted = logs.filter(log => Number(log.weight) > 0);
+    const rated = logs.filter(log => Number(log.rpe) > 0);
+    const avgWeight = weighted.length
+        ? Math.round(weighted.reduce((sum, log) => sum + Number(log.weight), 0) / weighted.length * 10) / 10
         : null;
-    const avgRPE = lastSessionLogs.some(l => l.rpe) ?
-        Math.round(lastSessionLogs.filter(l => l.rpe).reduce((a, b) => a + b.rpe, 0) / lastSessionLogs.filter(l => l.rpe).length * 10) / 10
+    const avgRPE = rated.length
+        ? Math.round(rated.reduce((sum, log) => sum + Number(log.rpe), 0) / rated.length * 10) / 10
         : null;
-
-    return { avgReps, avgWeight, avgRPE, count: sessions.size };
+    return { avgReps, avgWeight, avgRPE, count: sessions.length };
 }
 
 function attachWorkoutModeListeners(exercise, item, targetSets, isLastSet, isLastExercise) {
@@ -1612,6 +1681,12 @@ function attachWorkoutModeListeners(exercise, item, targetSets, isLastSet, isLas
         }
     });
 
+    // Programmed timer defined by workout.json.
+    $('#startProgramTimerBtn')?.addEventListener('click', () => {
+        const setup = getExerciseTimerSetup(exercise);
+        if (setup) openTimerModal(setup.duration, setup.label, setup.type, setup.config);
+    });
+
     // Rest timer
     $('#startRestBtn')?.addEventListener('click', () => {
         if (exercise.restSeconds) {
@@ -1622,7 +1697,7 @@ function attachWorkoutModeListeners(exercise, item, targetSets, isLastSet, isLas
                 resumeTimer();
                 $('#startRestBtn').innerHTML = '⏸ Pause Rest';
             } else {
-                openTimerModal(exercise.restSeconds, `${exercise.name} - Rest`, 'rest', () => {
+                openTimerModal(exercise.restSeconds, `${exercise.name} - Rest`, 'rest', {}, () => {
                     $('#startRestBtn').innerHTML = `⏱ Start Rest (${formatTime(exercise.restSeconds)})`;
                 });
             }
@@ -1811,9 +1886,11 @@ function renderCalendarGrid() {
 
     // Day names
     let html = '';
-    ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach(name => {
-        html += `<div class="calendar-day-name">${name}</div>`;
-    });
+    const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const firstWeekday = new Date(weekStartDate + 'T00:00:00').getDay();
+    for (let i = 0; i < 7; i++) {
+        html += `<div class="calendar-day-name">${weekdayNames[(firstWeekday + i) % 7]}</div>`;
+    }
 
     // Days
     for (let i = 0; i < 7; i++) {
@@ -1959,35 +2036,38 @@ function renderProgressCharts() {
 }
 
 function getProgressData(progressKey) {
-    // Find all exercises with this progressKey and aggregate by week
-    const weeklyData = new Map(); // week -> { totalReps, totalSets, maxReps, totalWeight }
+    const weeklyData = new Map();
+
     State.exerciseLogs.forEach((logs, key) => {
-        // Find exercise definition to get progressKey
-        const exercise = findExerciseByProgressKey(progressKey);
-        if (!exercise) return;
+        const parsed = /^w(\d+)_d(\d+)_(.+)$/.exec(key);
+        if (!parsed) return;
+        const weekFromKey = Number(parsed[1]);
+        const dayIndex = Number(parsed[2]);
+        const exercise = findExercise(dayIndex, parsed[3]);
+        if (!exercise || exercise.progressKey !== progressKey) return;
 
         logs.forEach(log => {
-            const week = log.week;
+            const week = Number(log.week) || weekFromKey;
+            const reps = Number(log.reps);
+            if (!Number.isFinite(week) || !Number.isFinite(reps)) return;
             if (!weeklyData.has(week)) weeklyData.set(week, { reps: [], weights: [], sets: 0 });
-            const w = weeklyData.get(week);
-            w.reps.push(log.reps);
-            if (log.weight) w.weights.push(log.weight);
-            w.sets++;
+            const entry = weeklyData.get(week);
+            entry.reps.push(reps);
+            const weight = Number(log.weight);
+            if (Number.isFinite(weight) && weight > 0) entry.weights.push(weight);
+            entry.sets++;
         });
     });
 
-    // Convert to array sorted by week
-    const result = [];
-    for (const [week, data] of weeklyData.entries()) {
-        result.push({
-            week,
-            avgReps: Math.round(data.reps.reduce((a,b) => a+b, 0) / data.reps.length * 10) / 10,
-            maxReps: Math.max(...data.reps),
-            avgWeight: data.weights.length ? Math.round(data.weights.reduce((a,b) => a+b, 0) / data.weights.length * 10) / 10 : 0,
-            sets: data.sets
-        });
-    }
-    return result.sort((a,b) => a.week - b.week);
+    return [...weeklyData.entries()].map(([week, data]) => ({
+        week,
+        avgReps: Math.round(data.reps.reduce((a, b) => a + b, 0) / data.reps.length * 10) / 10,
+        maxReps: Math.max(...data.reps),
+        avgWeight: data.weights.length
+            ? Math.round(data.weights.reduce((a, b) => a + b, 0) / data.weights.length * 10) / 10
+            : 0,
+        sets: data.sets
+    })).sort((a, b) => a.week - b.week);
 }
 
 function findExerciseByProgressKey(progressKey) {
@@ -2094,21 +2174,29 @@ function renderHistoryList() {
     const list = $('#historyList');
     if (!list) return;
 
-    // Build session history from exercise logs
-    const sessions = new Map(); // "week_day" -> { date, exercises: [] }
+    const sessions = new Map();
     State.exerciseLogs.forEach((logs, key) => {
-        logs.forEach(log => {
-            const sessionKey = `w${log.week}_d${log.dayIndex}`;
-            if (!sessions.has(sessionKey)) {
-                const date = getDayDate(log.week, log.dayIndex);
-                sessions.set(sessionKey, { week: log.week, dayIndex: log.dayIndex, date, exercises: [] });
-            }
-            sessions.get(sessionKey).exercises.push(log);
-        });
+        const parsed = /^w(\d+)_d(\d+)_(.+)$/.exec(key);
+        if (!parsed) return;
+        const week = Number(parsed[1]);
+        const dayIndex = Number(parsed[2]);
+        const sessionKey = `w${week}_d${dayIndex}`;
+        if (!sessions.has(sessionKey)) {
+            sessions.set(sessionKey, {
+                week, dayIndex, date: getDayDate(week, dayIndex), exercises: []
+            });
+        }
+        logs.forEach(log => sessions.get(sessionKey).exercises.push({
+            ...log,
+            week: Number(log.week) || week,
+            dayIndex: Number.isInteger(log.dayIndex) ? log.dayIndex : dayIndex,
+            exerciseId: parsed[3]
+        }));
     });
 
-    // Sort by date descending
-    const sortedSessions = [...sessions.values()].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 20);
+    const sortedSessions = [...sessions.values()]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 20);
 
     if (sortedSessions.length === 0) {
         list.innerHTML = '<div class="empty-state" style="min-height: 20vh;"><p class="empty-message">No workout history yet. Start your first workout!</p></div>';
@@ -2118,9 +2206,8 @@ function renderHistoryList() {
     list.innerHTML = sortedSessions.map(session => {
         const dayData = State.program.schedule[session.dayIndex];
         const totalSets = session.exercises.length;
-        const totalReps = session.exercises.reduce((a,b) => a + b.reps, 0);
-        const duration = Math.round(totalSets * 2.5); // rough estimate
-
+        const totalReps = session.exercises.reduce((sum, log) => sum + (Number(log.reps) || 0), 0);
+        const duration = Math.round(totalSets * 2.5);
         return `
             <article class="history-day">
                 <header class="history-day-header">
@@ -2135,10 +2222,10 @@ function renderHistoryList() {
                 </header>
                 <div class="history-day-exercises">
                     ${session.exercises.map(log => {
-                        const ex = findExerciseByLog(log);
+                        const exercise = findExerciseByLog(log);
                         return `
                             <div class="history-exercise">
-                                <span class="history-exercise-name">${ex?.name || 'Exercise'}</span>
+                                <span class="history-exercise-name">${exercise?.name || 'Exercise'}</span>
                                 <span class="history-exercise-sets">${log.reps} reps ${log.weight ? '• ' + log.weight + 'kg' : ''} ${log.rpe ? '• RPE ' + log.rpe : ''}</span>
                             </div>
                         `;
@@ -2150,14 +2237,10 @@ function renderHistoryList() {
 }
 
 function findExerciseByLog(log) {
-    if (!State.program) return null;
-    const day = State.program.schedule[log.dayIndex];
-    if (!day) return null;
-    for (const section of day.sections) {
-        const ex = section.exercises.find(e => e.id === Object.keys(State.exerciseLogs).find(k => k.endsWith('_' + e.id))?.split('_').pop());
-        if (ex) return ex;
-    }
-    return null;
+    if (!State.program || !log) return null;
+    const dayIndex = Number(log.dayIndex);
+    if (!Number.isInteger(dayIndex) || !log.exerciseId) return null;
+    return findExercise(dayIndex, log.exerciseId);
 }
 
 // ========================================
