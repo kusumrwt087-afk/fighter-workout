@@ -3700,7 +3700,7 @@ function showUpdateToast() {
     const toast = document.createElement('div');
     toast.id = 'updateToast';
     toast.style.cssText = `
-        position: fixed; bottom: 100px; left: var(--space-md); right: var(--space.md);
+        position: fixed; bottom: 100px; left: var(--space-md); right: var(--space-md);
         max-width: 400px; margin: 0 auto; z-index: 1000;
         background: var(--bg-secondary); border: 1px solid var(--accent-primary);
         border-radius: var(--radius-lg); padding: var(--space-md);
