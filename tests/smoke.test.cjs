@@ -51,7 +51,11 @@ test('all configured exercise timers are understood by the actual timer helper',
     assert.ok(timedExercises.length > 0, 'program must include configured timers');
     for (const exercise of timedExercises) {
         const setup = getSetup(exercise);
-        assert.ok(setup, 'timer setup missing for ' + exercise.name);
+        if (exercise.timerType === 'rounds') {
+            assert.equal(setup, null, 'round-based drills are not exposed by the conditioning timer launcher');
+            continue;
+        }
+        assert.ok(setup, 'conditioning timer setup missing for ' + exercise.name);
         assert.ok(Number.isFinite(setup.duration) && setup.duration > 0);
         assert.ok(Number.isFinite(setup.config.rounds) && setup.config.rounds >= 1);
         assert.ok(Number.isFinite(setup.config.workSeconds) && setup.config.workSeconds > 0);
