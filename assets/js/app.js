@@ -410,9 +410,13 @@ function formatDateFull(dateStr) {
 }
 
 function getISODate(date) {
+    // Use the phone's local calendar date. toISOString() converts to UTC, which in
+    // India (UTC+5:30) turned 1 Jan into 31 Dec and shifted every day back by one.
     const d = new Date(date);
-    d.setHours(0,0,0,0);
-    return d.toISOString().split('T')[0];
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
 }
 
 function addDays(dateStr, days) {
@@ -424,7 +428,7 @@ function addDays(dateStr, days) {
 function daysBetween(startStr, endStr) {
     const start = new Date(startStr + 'T00:00:00');
     const end = new Date(endStr + 'T00:00:00');
-    return Math.floor((end - start) / (1000 * 60 * 60 * 24));
+    return Math.round((end - start) / (1000 * 60 * 60 * 24));
 }
 
 // ========================================

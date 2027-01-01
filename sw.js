@@ -4,7 +4,7 @@
  * Update detection with client notification
  */
 
-const CACHE_NAME = 'fighter-workout-v6';
+const CACHE_NAME = 'fighter-workout-v7';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
