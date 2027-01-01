@@ -1,35 +1,53 @@
 {
   "program": {
     "name": "Fighter Workout System",
-    "version": "1.0",
+    "version": "2.0",
     "level": "Returning/Intermediate",
     "ageGroup": "14 years",
-    "durationWeeks": 1,
-    "daysPerWeek": 7,
-    "sessionDurationMinutes": 60,
-    "equipment": ["Pull-up Bar", "Backpack (for biceps curls & weighted carries only)", "Floor Space"],
+    "equipment": ["Pull-up Bar", "Backpack (biceps curls & overhead press ONLY)", "Floor Space", "Chair/Bench"],
     "restrictions": [
       "No handstands or advanced gymnastics skills",
-      "No muscle-up progressions",
+      "No muscle-up progressions or wall walks",
       "Leg training: ONLY Bulgarian Split Squats (knee-safe)",
       "No weighted back exercises with backpack",
-      "Backpack allowed ONLY for: biceps curls, overhead press, goblet carries"
+      "Backpack allowed ONLY for: biceps curls, overhead press, goblet carries",
+      "10 min warm-up NON-NEGOTIABLE (growth plates open at 14)",
+      "Form > Reps > Weight — always",
+      "Sharp joint pain = STOP immediately. Muscle burn = OK."
     ],
     "principles": [
-      "Fighter-style: technique + strength > pure hypertrophy",
+      "Fighter-style: technique + explosive strength > pure hypertrophy",
       "Quality over quantity - perfect form every rep",
-      "10 min warm-up non-negotiable (joint health at 14)",
       "Progressive overload weekly: +1 rep or +1kg backpack",
-      "Sleep 8-9 hrs, protein 1.6-2g/kg bodyweight"
-    ]
+      "Sleep 8-9 hrs, protein 1.6-2g/kg bodyweight",
+      "Every 4th week = deload (50% volume, same intensity)"
+    ],
+    "safetyRules": [
+      "Warm-up 10 minutes every session — no exceptions",
+      "If you feel SHARP pain in a joint: STOP. Tell an adult/coach.",
+      "Muscle burning/fatigue is normal. Joint pain is not.",
+      "Growth plates are open at 14 — no maximal spinal loading, no failed heavy reps.",
+      "Hydrate: 3+ liters water daily. Protein: 1.6-2g per kg bodyweight.",
+      "Sleep 8-9 hours — growth hormone peaks during deep sleep at your age."
+    ],
+    "weeklyProgression": {
+      "pattern": "3 hard weeks, 1 deload week",
+      "deloadRule": "Week 4, 8, 12... = 50% sets, same weight, perfect form",
+      "progressionRules": [
+        "Pull-ups/Chin-ups: +1 rep per set until 4×10, then add 1kg backpack",
+        "Push-ups: when 3×15 easy → progress: Diamond → Archer → Pseudo Planche",
+        "Bulgarian Split Squats: add backpack weight when 3×12/leg easy",
+        "Conditioning: reduce rest 10s/week OR add 1 round",
+        "Shadow Boxing: record 1 round/week → review technique"
+      ]
+    }
   },
   "schedule": [
     {
       "day": 1,
-      "date": "2027-01-01",
-      "dayName": "Friday",
-      "focus": "Upper Body Power + Core",
-      "estimatedDurationMinutes": 60,
+      "focus": "Upper Power + Core",
+      "estimatedDurationMinutes": 55,
+      "isRestDay": false,
       "sections": [
         {
           "id": "warmup",
@@ -46,7 +64,10 @@
               "restSeconds": 0,
               "muscleGroup": "Full Body / Cardio",
               "description": "Light jump rope or high knees in place. Build rhythm, elevate heart rate gradually.",
-              "notes": "Land softly on balls of feet. Keep elbows close, wrists do the work."
+              "notes": "Land softly on balls of feet. Keep elbows close, wrists do the work.",
+              "easier": "March in place with high knees",
+              "harder": "Double-unders or faster pace",
+              "youtubeSearch": "jump rope warmup beginners"
             },
             {
               "id": "w2",
@@ -57,7 +78,10 @@
               "restSeconds": 15,
               "muscleGroup": "Shoulders / Scapula",
               "description": "Large controlled circles. Forward 30s, backward 30s. Open up shoulder capsule.",
-              "notes": "Thumb points backward on rear circles. Don't rush."
+              "notes": "Thumb points backward on rear circles. Don't rush.",
+              "easier": "Smaller circles, bent elbows",
+              "harder": "Add light band resistance",
+              "youtubeSearch": "arm circles shoulder warmup"
             },
             {
               "id": "w3",
@@ -68,7 +92,10 @@
               "restSeconds": 30,
               "muscleGroup": "Scapular Control",
               "description": "In push-up position, arms locked. Retract & protract shoulder blades only. No elbow bend.",
-              "notes": "Key for pull-up strength. Feel blades kiss at back."
+              "notes": "Key for pull-up strength. Feel blades kiss at back.",
+              "easier": "On knees or wall",
+              "harder": "Add 3 sec hold at protraction",
+              "youtubeSearch": "scapular pushups tutorial"
             },
             {
               "id": "w4",
@@ -79,7 +106,10 @@
               "restSeconds": 15,
               "muscleGroup": "Wrists / Forearms",
               "description": "Circles both directions. Then palms down fingers back stretch, palms up fingers down stretch.",
-              "notes": "Critical for push-ups & bar work. Don't skip."
+              "notes": "Critical for push-ups & bar work. Don't skip.",
+              "easier": "Gentle range of motion",
+              "harder": "Add gentle weight (water bottle)",
+              "youtubeSearch": "wrist warmup calisthenics"
             }
           ]
         },
@@ -98,7 +128,12 @@
               "restSeconds": 120,
               "muscleGroup": "Lats / Upper Back / Biceps",
               "description": "Full hang to chin over bar. Controlled eccentric (3 sec down). No kipping.",
-              "notes": "If 6 reps too hard: do band-assisted or negative-only (jump up, 5 sec down). If easy: add 1kg in backpack next week."
+              "notes": "If 6 reps too hard: band-assisted or negative-only (jump up, 5 sec down).",
+              "easier": "Band-assisted or negative-only (5 sec down)",
+              "harder": "Add 1kg backpack / L-sit pull-ups",
+              "youtubeSearch": "pullup proper form tutorial",
+              "trackProgress": true,
+              "progressKey": "pullups"
             },
             {
               "id": "s2",
@@ -109,7 +144,12 @@
               "restSeconds": 90,
               "muscleGroup": "Chest / Shoulders / Triceps (Unilateral)",
               "description": "Wide hands, shift weight to one arm, other arm straight. Alternate sides. Chest to floor each rep.",
-              "notes": "Builds unilateral pressing power for punching. Keep core tight, no hip sag."
+              "notes": "Builds unilateral pressing power for punching. Keep core tight, no hip sag.",
+              "easier": "Incline archer push-ups (hands on bench)",
+              "harder": "Feet elevated / slower eccentric",
+              "youtubeSearch": "archer pushup tutorial",
+              "trackProgress": true,
+              "progressKey": "archerPushups"
             },
             {
               "id": "s3",
@@ -120,7 +160,13 @@
               "restSeconds": 60,
               "muscleGroup": "Biceps / Brachialis / Forearms",
               "description": "Set 1: Hammer (palms facing). Set 2: Supinated (palms up). Set 3: Alternating. 3 sec eccentric.",
-              "notes": "ONLY biceps exercise with backpack allowed. Elbows pinned to ribs. No swinging."
+              "notes": "ONLY biceps exercise with backpack allowed. Elbows pinned to ribs. No swinging.",
+              "easier": "Lighter backpack / seated",
+              "harder": "Slower eccentric (4-5 sec) / drop set",
+              "youtubeSearch": "hammer curl supinated curl form",
+              "trackProgress": true,
+              "progressKey": "bicepsCurls",
+              "allowBackpackWeight": true
             },
             {
               "id": "s4",
@@ -131,7 +177,12 @@
               "restSeconds": 90,
               "muscleGroup": "Shoulders (Anterior/Lateral) / Triceps",
               "description": "Hips high, head toward floor between hands. Press up. Vertical pressing pattern.",
-              "notes": "Feet on floor (not elevated) for now. Build overhead strength safely."
+              "notes": "Feet on floor (not elevated) for now. Build overhead strength safely.",
+              "easier": "Feet on floor, less pike / decline push-ups",
+              "harder": "Feet elevated / pseudo planche lean",
+              "youtubeSearch": "pike pushup form tutorial",
+              "trackProgress": true,
+              "progressKey": "pikePushups"
             }
           ]
         },
@@ -150,7 +201,10 @@
               "restSeconds": 45,
               "muscleGroup": "Anterior Core (Deep)",
               "description": "Lower back pressed into floor, arms overhead, legs straight 6 inches up. Hold position.",
-              "notes": "If lower back arches: bend knees or lower legs less. Quality > duration."
+              "notes": "If lower back arches: bend knees or lower legs less. Quality > duration.",
+              "easier": "Bent knees / arms by sides",
+              "harder": "Hollow body rocks / arms overhead",
+              "youtubeSearch": "hollow body hold tutorial"
             },
             {
               "id": "c2",
@@ -161,7 +215,10 @@
               "restSeconds": 60,
               "muscleGroup": "Lower Abs / Hip Flexors / Grip",
               "description": "Dead hang, knees to chest. Control down – no swinging. Exhale on the way up.",
-              "notes": "If grip fails: use straps or do lying leg raises on floor."
+              "notes": "If grip fails: use straps or do lying leg raises on floor.",
+              "easier": "Lying leg raises / knee tucks on floor",
+              "harder": "Straight leg raises / toes to bar",
+              "youtubeSearch": "hanging knee raises form"
             }
           ]
         },
@@ -173,14 +230,19 @@
           "exercises": [
             {
               "id": "cond1",
-              "name": "Burpee + Pull-Up EMOM (Every Minute on Minute)",
+              "name": "Burpee + Pull-Up EMOM (5 min)",
               "sets": "5 rounds",
               "reps": "5 burpees → 3 pull-ups",
               "durationSeconds": 300,
               "restSeconds": "Remainder of minute",
               "muscleGroup": "Full Body / Power Endurance",
               "description": "Start timer. Minute 1: 5 burpees + 3 pull-ups. Rest until next minute. Repeat 5 total minutes.",
-              "notes": "Scale pull-ups to jumping negatives if needed. Burpees: chest to floor, jump + clap overhead."
+              "notes": "Scale pull-ups to jumping negatives if needed. Burpees: chest to floor, jump + clap overhead.",
+              "easier": "3 burpees + 1 pull-up negative / step-back burpees",
+              "harder": "7 burpees + 5 pull-ups / chest-to-bar",
+              "youtubeSearch": "burpee pullup emom workout",
+              "timerType": "emom",
+              "emomConfig": { "workReps": "5 burpees + 3 pull-ups", "minutes": 5 }
             }
           ]
         },
@@ -198,7 +260,9 @@
               "durationSeconds": 45,
               "restSeconds": 0,
               "muscleGroup": "Lats / Lower Back / Hips",
-              "description": "Knees wide, arms forward, sit back on heels. Breathe into back ribs."
+              "description": "Knees wide, arms forward, sit back on heels. Breathe into back ribs.",
+              "notes": "",
+              "youtubeSearch": "childs pose stretch"
             },
             {
               "id": "cd2",
@@ -208,7 +272,9 @@
               "durationSeconds": null,
               "restSeconds": 0,
               "muscleGroup": "Spine Mobility",
-              "description": "On all fours. Inhale arch (camel), exhale round (cat). Slow, segmental."
+              "description": "On all fours. Inhale arch (camel), exhale round (cat). Slow, segmental.",
+              "notes": "",
+              "youtubeSearch": "cat camel stretch"
             },
             {
               "id": "cd3",
@@ -218,7 +284,9 @@
               "durationSeconds": 30,
               "restSeconds": 15,
               "muscleGroup": "Chest / Anterior Shoulder",
-              "description": "Forearm on doorframe, stagger stance, lean forward. Feel stretch across pec."
+              "description": "Forearm on doorframe, stagger stance, lean forward. Feel stretch across pec.",
+              "notes": "",
+              "youtubeSearch": "doorway pec stretch"
             },
             {
               "id": "cd4",
@@ -228,7 +296,9 @@
               "durationSeconds": 30,
               "restSeconds": 0,
               "muscleGroup": "Shoulder Decompression / Grip",
-              "description": "Full relax, shoulders to ears. Just breathe. Decompress spine."
+              "description": "Full relax, shoulders to ears. Just breathe. Decompress spine.",
+              "notes": "",
+              "youtubeSearch": "dead hang benefits"
             }
           ]
         }
@@ -236,10 +306,9 @@
     },
     {
       "day": 2,
-      "date": "2027-01-02",
-      "dayName": "Saturday",
-      "focus": "Lower Body Explosive + Mobility",
-      "estimatedDurationMinutes": 60,
+      "focus": "Lower Body (Knee-Safe) + Mobility",
+      "estimatedDurationMinutes": 55,
+      "isRestDay": false,
       "sections": [
         {
           "id": "warmup",
@@ -256,7 +325,8 @@
               "restSeconds": 15,
               "muscleGroup": "Hip Mobility / Hamstrings",
               "description": "Hold wall, swing leg straight front to back. Gradually increase range.",
-              "notes": "Keep torso upright. Don't force – let momentum work."
+              "notes": "Keep torso upright. Don't force – let momentum work.",
+              "youtubeSearch": "leg swings warmup"
             },
             {
               "id": "w2",
@@ -267,32 +337,25 @@
               "restSeconds": 15,
               "muscleGroup": "Hip Mobility / Adductors",
               "description": "Face wall, swing leg across body side to side. Open hips.",
-              "notes": "Toe points up on the swing across."
+              "notes": "Toe points up on the swing across.",
+              "youtubeSearch": "side leg swings"
             },
             {
               "id": "w3",
-              "name": "Bodyweight Squats",
+              "name": "Glute Bridges",
               "sets": "2 × 15 reps",
               "reps": 15,
               "durationSeconds": null,
               "restSeconds": 30,
-              "muscleGroup": "Quads / Glutes / Pattern",
-              "description": "Feet shoulder-width, sit back, chest up. Control down, drive up.",
-              "notes": "Movement prep only – not a working set. Feel hips open."
+              "muscleGroup": "Glutes / Hip Extension",
+              "description": "Lie on back, knees bent, drive hips up. Squeeze glutes at top. 2 sec hold.",
+              "notes": "Movement prep only – activate glutes for split squats.",
+              "easier": "Feet closer to glutes",
+              "harder": "Single-leg glute bridge",
+              "youtubeSearch": "glute bridge form"
             },
             {
               "id": "w4",
-              "name": "Walking Lunges",
-              "sets": "2 × 10 steps (5 each leg)",
-              "reps": 10,
-              "durationSeconds": null,
-              "restSeconds": 30,
-              "muscleGroup": "Unilateral Leg / Balance",
-              "description": "Step forward, drop back knee to floor. Push through front heel.",
-              "notes": "Knee tracks over toes. Torso upright."
-            },
-            {
-              "id": "w5",
               "name": "Ankle Circles & Calf Raises",
               "sets": "2 × 15 sec circles + 10 raises each leg",
               "reps": 10,
@@ -300,13 +363,14 @@
               "restSeconds": 15,
               "muscleGroup": "Ankles / Calves",
               "description": "Circles both directions. Then single-leg calf raises slow.",
-              "notes": "Ankle stiffness kills power transfer. Do daily."
+              "notes": "Ankle stiffness kills power transfer. Do daily.",
+              "youtubeSearch": "ankle mobility exercises"
             }
           ]
         },
         {
           "id": "strength",
-          "name": "Strength – Lower Explosive",
+          "name": "Strength – Lower (Knee-Safe Only)",
           "icon": "💪",
           "durationMinutes": 25,
           "exercises": [
@@ -319,21 +383,16 @@
               "restSeconds": 90,
               "muscleGroup": "Quads / Glutes / Unilateral Strength",
               "description": "Back foot on bench/chair ~knee height. Front foot forward. Drop straight down, knee over toes. Drive up.",
-              "notes": "ONLY squat variation allowed (knee-safe). Torso slight forward lean. Add backpack weight when 3×12 easy."
+              "notes": "ONLY squat variation allowed (knee-safe). Torso slight forward lean. Add backpack weight when 3×12 easy.",
+              "easier": "Bodyweight only / lower surface / hold wall for balance",
+              "harder": "Backpack weight / slower eccentric (4 sec) / pause at bottom",
+              "youtubeSearch": "bulgarian split squat form tutorial",
+              "trackProgress": true,
+              "progressKey": "bulgarianSplitSquats",
+              "allowBackpackWeight": true
             },
             {
               "id": "s2",
-              "name": "Jump Squats",
-              "sets": "4 × 8 reps",
-              "reps": 8,
-              "durationSeconds": null,
-              "restSeconds": 60,
-              "muscleGroup": "Explosive Power / Fast-Twitch",
-              "description": "Squat down, explode up max height. Land soft – toes to heels, immediate next rep.",
-              "notes": "Quality over height. If knees cave or land stiff: stop. 4 perfect > 8 sloppy."
-            },
-            {
-              "id": "s3",
               "name": "Single-Leg RDL (Bodyweight)",
               "sets": "3 × 10 reps per leg",
               "reps": "10/leg",
@@ -341,10 +400,16 @@
               "restSeconds": 60,
               "muscleGroup": "Hamstrings / Glutes / Balance",
               "description": "Stand on one leg, hinge at hips, free leg back. Torso parallel to floor. Squeeze glute to return.",
-              "notes": "Slow eccentric (3 sec down). Hold wall lightly if balance fails. Backpack in opposite hand later."
+              "notes": "Slow eccentric (3 sec down). Hold wall lightly if balance fails. Backpack in opposite hand later.",
+              "easier": "Hold wall / both feet on ground (staggered stance RDL)",
+              "harder": "Backpack weight / eyes closed / slower tempo",
+              "youtubeSearch": "single leg rdl form",
+              "trackProgress": true,
+              "progressKey": "singleLegRDL",
+              "allowBackpackWeight": true
             },
             {
-              "id": "s4",
+              "id": "s3",
               "name": "Single-Leg Calf Raises",
               "sets": "3 × 15 reps per leg",
               "reps": "15/leg",
@@ -352,43 +417,69 @@
               "restSeconds": 45,
               "muscleGroup": "Calves / Ankle Stability",
               "description": "On step or floor. Full stretch at bottom, explode up. Hold top 1 sec.",
-              "notes": "Straight knee = gastrocnemius. Add backpack when easy."
+              "notes": "Straight knee = gastrocnemius. Add backpack when easy.",
+              "easier": "Both legs / hold support",
+              "harder": "Backpack weight / slower eccentric / deficit",
+              "youtubeSearch": "single leg calf raise form",
+              "trackProgress": true,
+              "progressKey": "calfRaises",
+              "allowBackpackWeight": true
+            },
+            {
+              "id": "s4",
+              "name": "Side Plank + Hip Dip",
+              "sets": "3 × 15 reps per side",
+              "reps": "15/side",
+              "durationSeconds": null,
+              "restSeconds": 45,
+              "muscleGroup": "Obliques / Lateral Core / QL",
+              "description": "Side plank on elbow. Lower hip to floor, drive up past neutral. Controlled.",
+              "notes": "Stack feet or stagger. Bottom shoulder away from ear.",
+              "easier": "Knees bent / shorter lever",
+              "harder": "Top leg lift / longer hold at top",
+              "youtubeSearch": "side plank hip dip"
             }
           ]
         },
         {
           "id": "core",
-          "name": "Fighter Core – Rotation & Anti-Rotation",
+          "name": "Fighter Core – Rotation",
           "icon": "🥋",
           "durationMinutes": 10,
           "exercises": [
             {
               "id": "c1",
-              "name": "Side Plank + Hip Dip",
-              "sets": "3 × 20 reps per side",
-              "reps": "20/side",
+              "name": "Dead Bug",
+              "sets": "3 × 10 reps total (5 each side)",
+              "reps": 10,
               "durationSeconds": null,
-              "restSeconds": 45,
-              "muscleGroup": "Obliques / Lateral Core / QL",
-              "description": "Side plank on elbow. Lower hip to floor, drive up past neutral. Controlled.",
-              "notes": "Stack feet or stagger. Bottom shoulder away from ear."
+              "restSeconds": 30,
+              "muscleGroup": "Anti-Extension / Coordination",
+              "description": "Back flat on floor (press down). Opposite arm/leg extend. Exhale on extension. Slow.",
+              "notes": "Keep lower back GLUED to floor. That's the whole point.",
+              "easier": "Heels sliding on floor / smaller range",
+              "harder": "Straight legs / arms overhead / add light weight",
+              "youtubeSearch": "dead bug exercise core"
             },
             {
               "id": "c2",
-              "name": "V-Ups",
-              "sets": "3 × 12 reps",
-              "reps": 12,
+              "name": "Russian Twists (Bodyweight)",
+              "sets": "3 × 20 reps total (10 each side)",
+              "reps": 20,
               "durationSeconds": null,
-              "restSeconds": 60,
-              "muscleGroup": "Rectus Abdominis / Hip Flexors",
-              "description": "Lying flat, arms overhead. Simultaneously lift torso & legs to touch toes. Lower slow.",
-              "notes": "If lower back arches: do tuck-ups (knees to chest) instead."
+              "restSeconds": 45,
+              "muscleGroup": "Obliques / Rotational Power",
+              "description": "Sit, lean back 45°, feet off floor. Rotate torso side to side, touch floor each side.",
+              "notes": "Rotate from ribs, not arms. Eyes follow hands.",
+              "easier": "Feet on floor / smaller lean",
+              "harder": "Hold backpack / feet higher / faster rotation",
+              "youtubeSearch": "russian twist proper form"
             }
           ]
         },
         {
           "id": "conditioning",
-          "name": "Shadow Boxing – Technique Rounds",
+          "name": "Shadow Boxing – Technique",
           "icon": "⚡",
           "durationMinutes": 10,
           "exercises": [
@@ -401,7 +492,9 @@
               "restSeconds": 60,
               "muscleGroup": "Technique / Cardio / Footwork",
               "description": "Round 1: Jab + Cross (1-2) + footwork. Round 2: Add lead hook (1-2-3). Round 3: Add rear hook (1-2-3-2). Round 4: Body shots + head movement. Round 5: Freestyle combine all.",
-              "notes": "Stay light on feet. Hands up. Exhale on strikes. Visualize opponent."
+              "notes": "Stay light on feet. Hands up. Exhale on strikes. Visualize opponent.",
+              "timerType": "rounds",
+              "roundsConfig": { "workSeconds": 180, "restSeconds": 60, "rounds": 5 }
             }
           ]
         },
@@ -419,7 +512,8 @@
               "durationSeconds": 30,
               "restSeconds": 15,
               "muscleGroup": "Glutes / Piriformis / Hip Rotators",
-              "description": "Front knee bent 90°, back leg extended. Square hips. Fold forward if comfortable."
+              "description": "Front knee bent 90°, back leg extended. Square hips. Fold forward if comfortable.",
+              "youtubeSearch": "pigeon pose stretch"
             },
             {
               "id": "cd2",
@@ -429,7 +523,8 @@
               "durationSeconds": 45,
               "restSeconds": 0,
               "muscleGroup": "Adductors / Hip Internal Rotation",
-              "description": "Wide knees on forearms, rock gently. Knees in line with hips."
+              "description": "Wide knees on forearms, rock gently. Knees in line with hips.",
+              "youtubeSearch": "frog stretch mobility"
             },
             {
               "id": "cd3",
@@ -439,7 +534,8 @@
               "durationSeconds": 30,
               "restSeconds": 15,
               "muscleGroup": "Hamstrings / Posterior Chain",
-              "description": "Foot on chair/bench, hinge at hips. Keep back flat, don't round."
+              "description": "Foot on chair/bench, hinge at hips. Keep back flat, don't round.",
+              "youtubeSearch": "standing hamstring stretch"
             },
             {
               "id": "cd4",
@@ -449,7 +545,8 @@
               "durationSeconds": 30,
               "restSeconds": 15,
               "muscleGroup": "Hip Flexors / Quads",
-              "description": "Kneel, tuck pelvis under, lean forward slightly. Squeeze back glute."
+              "description": "Kneel, tuck pelvis under, lean forward slightly. Squeeze back glute.",
+              "youtubeSearch": "kneeling hip flexor stretch"
             }
           ]
         }
@@ -457,10 +554,9 @@
     },
     {
       "day": 3,
-      "date": "2027-01-03",
-      "dayName": "Sunday",
-      "focus": "Pull / Back Focus (Bar Only) + Technique",
-      "estimatedDurationMinutes": 60,
+      "focus": "Pull / Back (Bar Only) + Technique",
+      "estimatedDurationMinutes": 55,
+      "isRestDay": false,
       "sections": [
         {
           "id": "warmup",
@@ -470,36 +566,39 @@
           "exercises": [
             {
               "id": "w1",
-              "name": "Towel Rows / Band Pull-Aparts",
+              "name": "Band Pull-Aparts / Towel Rows",
               "sets": "2 × 15 reps",
               "reps": 15,
               "durationSeconds": null,
               "restSeconds": 30,
               "muscleGroup": "Rear Delts / Rhomboids / Scapular Retraction",
-              "description": "Towel around bar, lean back, row. Or band pull-aparts: arms straight, pull band to chest.",
-              "notes": "Pinch shoulder blades together. Don't shrug."
+              "description": "Band pull-aparts: arms straight, pull band to chest. Or towel around bar, lean back, row.",
+              "notes": "Pinch shoulder blades together. Don't shrug.",
+              "youtubeSearch": "band pull apart form"
             },
             {
               "id": "w2",
-              "name": "Scapular Depressions (Dead Hang Position)",
+              "name": "Scapular Depressions (Dead Hang)",
               "sets": "2 × 10 reps",
               "reps": 10,
               "durationSeconds": null,
               "restSeconds": 30,
               "muscleGroup": "Lower Traps / Lat Engagement",
               "description": "Hang from bar. Without bending arms, pull shoulders down away from ears. Hold 2 sec.",
-              "notes": "This IS the pull-up initiation. Master it."
+              "notes": "This IS the pull-up initiation. Master it.",
+              "youtubeSearch": "scapular depression pullup"
             },
             {
               "id": "w3",
-              "name": "Dead Hangs (Active)",
+              "name": "Active Dead Hangs",
               "sets": "2 × 30 sec",
               "reps": null,
               "durationSeconds": 30,
               "restSeconds": 30,
               "muscleGroup": "Grip / Shoulder Health / Decompression",
               "description": "Full hang, shoulders slightly engaged (not fully relaxed). Breathe calm.",
-              "notes": "Builds grip endurance for all pulling."
+              "notes": "Builds grip endurance for all pulling.",
+              "youtubeSearch": "active dead hang benefits"
             }
           ]
         },
@@ -518,18 +617,28 @@
               "restSeconds": 120,
               "muscleGroup": "Lats / Biceps / Upper Back",
               "description": "Palms facing you. Chin over bar. Full extension bottom. 3 sec eccentric.",
-              "notes": "Easier than pull-ups. If 6 reps hard: band-assisted or negatives. Strong carryover to striking."
+              "notes": "Easier than pull-ups. If 6 reps hard: band-assisted or negatives. Strong carryover to striking.",
+              "easier": "Band-assisted / negative-only (5 sec down)",
+              "harder": "Add backpack weight / L-sit chin-ups / slow eccentric",
+              "youtubeSearch": "chinup proper form",
+              "trackProgress": true,
+              "progressKey": "chinups"
             },
             {
               "id": "s2",
-              "name": "Tuck / L-Sit Pull-Ups",
+              "name": "Tuck Pull-Ups",
               "sets": "3 × 5–8 reps",
               "reps": "5-8",
               "durationSeconds": null,
               "restSeconds": 120,
               "muscleGroup": "Lats / Core / Compression",
-              "description": "Pull-up with knees tucked to chest (tuck) or legs straight parallel (L-sit). Start with tuck.",
-              "notes": "Core must stay tight. If L-sit too hard: do tuck. Alternate reps tuck/L-sit."
+              "description": "Pull-up with knees tucked to chest. Core tight, no swinging.",
+              "notes": "Builds compression strength for advanced skills later.",
+              "easier": "Band-assisted tuck / hanging knee raises",
+              "harder": "L-sit pull-ups / straight leg raises",
+              "youtubeSearch": "tuck pullup progression",
+              "trackProgress": true,
+              "progressKey": "tuckPullups"
             },
             {
               "id": "s3",
@@ -540,7 +649,12 @@
               "restSeconds": 90,
               "muscleGroup": "Lats / Unilateral Pull / Anti-Rotation",
               "description": "Grip bar sideways (one hand front, one back). Pull to alternate shoulders. Switch grip halfway.",
-              "notes": "Builds unilateral lat strength. Keep body straight – no twisting."
+              "notes": "Builds unilateral lat strength. Keep body straight – no twisting.",
+              "easier": "Negative commando / band-assisted",
+              "harder": "Add weight / slower tempo / pause at top",
+              "youtubeSearch": "commando pullup tutorial",
+              "trackProgress": true,
+              "progressKey": "commandoPullups"
             },
             {
               "id": "s4",
@@ -551,7 +665,12 @@
               "restSeconds": 90,
               "muscleGroup": "Mid Back / Rhomboids / Rear Delts / Horizontal Pull",
               "description": "Bar at waist height, feet on chair. Body straight, pull chest to bar. Squeeze blades.",
-              "notes": "CRITICAL for posture & punching retraction. Elevate feet more = harder."
+              "notes": "CRITICAL for posture & punching retraction. Elevate feet more = harder.",
+              "easier": "Feet on floor / higher bar",
+              "harder": "Feet higher / slower eccentric / pause at chest",
+              "youtubeSearch": "inverted row australian pullup form",
+              "trackProgress": true,
+              "progressKey": "australianRows"
             }
           ]
         },
@@ -563,31 +682,37 @@
           "exercises": [
             {
               "id": "c1",
-              "name": "Hanging Leg Raises (Toes to Bar or Knees to Elbows)",
+              "name": "Hanging Knee Raises (Toes to Bar Progression)",
               "sets": "3 × 8–10 reps",
               "reps": "8-10",
               "durationSeconds": null,
               "restSeconds": 90,
               "muscleGroup": "Lower Abs / Hip Flexors / Grip / Lat Engagement",
-              "description": "Hang, legs straight, toes to bar (or knees to elbows). Control down – no swing.",
-              "notes": "If toes to bar impossible: knees to elbows. If that's hard: hanging knee raises."
+              "description": "Hang, knees to chest (or toes to bar if able). Control down – no swing.",
+              "notes": "If toes to bar impossible: knees to elbows. If that's hard: hanging knee raises.",
+              "easier": "Knee raises / lying leg raises",
+              "harder": "Toes to bar / straight leg raises / L-sit hold",
+              "youtubeSearch": "hanging leg raises progression"
             },
             {
               "id": "c2",
-              "name": "Russian Twists (Bodyweight)",
-              "sets": "3 × 20 reps total (10 each side)",
-              "reps": 20,
+              "name": "Bird-Dog",
+              "sets": "3 × 10 reps total (5 each side)",
+              "reps": 10,
               "durationSeconds": null,
-              "restSeconds": 45,
-              "muscleGroup": "Obliques / Rotational Power",
-              "description": "Sit, lean back 45°, feet off floor. Rotate torso side to side, touch floor each side.",
-              "notes": "Rotate from ribs, not arms. Eyes follow hands."
+              "restSeconds": 30,
+              "muscleGroup": "Anti-Rotation / Posterior Chain / Coordination",
+              "description": "On all fours. Opposite arm/leg extend. Hips level. Hold 3 sec. Squeeze glute.",
+              "notes": "Don't let hips rock. Imagine glass of water on lower back.",
+              "easier": "Arm only / leg only",
+              "harder": "Bird-dog rows (with band) / eyes closed",
+              "youtubeSearch": "bird dog exercise form"
             }
           ]
         },
         {
           "id": "conditioning",
-          "name": "Shadow Boxing – Defensive Technique",
+          "name": "Shadow Boxing – Defense",
           "icon": "⚡",
           "durationMinutes": 10,
           "exercises": [
@@ -600,7 +725,9 @@
               "restSeconds": 60,
               "muscleGroup": "Defense / Reaction / Footwork",
               "description": "Round 1: Slip left/right off jab. Round 2: Roll under hooks. Round 3: Parry + counter. Round 4: Pull back + counter. Round 5: Combine all – react to imaginary attacks.",
-              "notes": "Head moves FIRST, then hands. Small movements. Stay balanced."
+              "notes": "Head moves FIRST, then hands. Small movements. Stay balanced.",
+              "timerType": "rounds",
+              "roundsConfig": { "workSeconds": 180, "restSeconds": 60, "rounds": 5 }
             }
           ]
         },
@@ -612,23 +739,25 @@
           "exercises": [
             {
               "id": "cd1",
-              "name": "Dead Hang (Passive Relaxed)",
+              "name": "Passive Dead Hang",
               "sets": "1 × 60 sec",
               "reps": null,
               "durationSeconds": 60,
               "restSeconds": 0,
               "muscleGroup": "Shoulder Decompression / Lat Stretch / Grip",
-              "description": "Full relax. Shoulders to ears. Just breathe. Let gravity decompress spine."
+              "description": "Full relax. Shoulders to ears. Just breathe. Let gravity decompress spine.",
+              "youtubeSearch": "passive dead hang stretch"
             },
             {
               "id": "cd2",
-              "name": "Lat Stretch (Child's Pose Variation)",
+              "name": "Lat Stretch (Child's Pose Side)",
               "sets": "2 × 30 sec per side",
               "reps": null,
               "durationSeconds": 30,
               "restSeconds": 15,
               "muscleGroup": "Lats / Teres Major",
-              "description": "Child's pose, walk hands to one side. Feel stretch down side body."
+              "description": "Child's pose, walk hands to one side. Feel stretch down side body.",
+              "youtubeSearch": "lat stretch childs pose"
             },
             {
               "id": "cd3",
@@ -638,17 +767,19 @@
               "durationSeconds": null,
               "restSeconds": 15,
               "muscleGroup": "T-Spine Mobility",
-              "description": "On all fours, hand behind head. Rotate elbow to ceiling. Follow with eyes."
+              "description": "On all fours, hand behind head. Rotate elbow to ceiling. Follow with eyes.",
+              "youtubeSearch": "thoracic rotation quadruped"
             },
             {
               "id": "cd4",
-              "name": "Neck Mobility (Slow Circles + Isometrics)",
+              "name": "Neck Mobility (Circles + Isometrics)",
               "sets": "2 × 5 circles each way + 10 sec holds",
               "reps": 5,
               "durationSeconds": 10,
               "restSeconds": 15,
               "muscleGroup": "Neck / Injury Prevention",
-              "description": "Slow circles. Then hand on forehead/side/back – push head into hand, resist 10 sec each direction."
+              "description": "Slow circles. Then hand on forehead/side/back – push head into hand, resist 10 sec each direction.",
+              "youtubeSearch": "neck mobility exercises fighters"
             }
           ]
         }
@@ -656,150 +787,39 @@
     },
     {
       "day": 4,
-      "date": "2027-01-04",
-      "dayName": "Monday",
-      "focus": "Active Recovery / Mobility Flow",
-      "estimatedDurationMinutes": 45,
+      "focus": "FULL REST DAY",
+      "estimatedDurationMinutes": 0,
+      "isRestDay": true,
       "sections": [
         {
-          "id": "mobility",
-          "name": "Yoga Flow for Fighters",
-          "icon": "🧘",
-          "durationMinutes": 25,
+          "id": "rest",
+          "name": "Rest & Recovery",
+          "icon": "🛌",
+          "durationMinutes": 0,
           "exercises": [
             {
-              "id": "m1",
-              "name": "Sun Salutation A (Surya Namaskar A)",
-              "sets": "3 rounds",
+              "id": "r1",
+              "name": "Complete Rest",
+              "sets": "All day",
               "reps": null,
               "durationSeconds": null,
-              "restSeconds": "Flow",
-              "muscleGroup": "Full Body Mobility / Breath Sync",
-              "description": "Mountain → Upward salute → Forward fold → Half lift → Plank → Chaturanga → Up dog → Down dog (5 breaths) → Half lift → Forward fold → Upward salute → Mountain.",
-              "notes": "Move with breath. Inhale expand, exhale contract. 5 breaths in down dog each round."
+              "restSeconds": null,
+              "muscleGroup": "Recovery",
+              "description": "No training today. Focus on sleep, nutrition, hydration. Light walking OK.",
+              "notes": "Rest is when you grow. At 14, your body needs this.",
+              "youtubeSearch": ""
             },
             {
-              "id": "m2",
-              "name": "Sun Salutation B (Surya Namaskar B)",
-              "sets": "3 rounds",
+              "id": "r2",
+              "name": "Optional: Light Walk / Mobility",
+              "sets": "15-20 min",
               "reps": null,
-              "durationSeconds": null,
-              "restSeconds": "Flow",
-              "muscleGroup": "Full Body + Hip Opening",
-              "description": "Mountain → Chair → Forward fold → Half lift → Plank → Chaturanga → Up dog → Down dog → Warrior 1 right → Chaturanga → Up dog → Down dog → Warrior 1 left → Chaturanga → Up dog → Down dog (5 breaths) → Half lift → Forward fold → Chair → Mountain.",
-              "notes": "Warrior 1: back heel down, hips square, sink deep."
-            },
-            {
-              "id": "m3",
-              "name": "Warrior 2 (Virabhadrasana 2)",
-              "sets": "2 × 30 sec per side",
-              "reps": null,
-              "durationSeconds": 30,
-              "restSeconds": 15,
-              "muscleGroup": "Hip Opening / Leg Endurance / Focus",
-              "description": "Wide stance, front knee bent 90°, arms parallel floor, gaze over front fingers. Sink hips.",
-              "notes": "Front knee tracks over ankle. Back leg straight, outer edge grounded."
-            },
-            {
-              "id": "m4",
-              "name": "Triangle Pose (Trikonasana)",
-              "sets": "2 × 30 sec per side",
-              "reps": null,
-              "durationSeconds": 30,
-              "restSeconds": 15,
-              "muscleGroup": "Hamstrings / Side Body / Spine",
-              "description": "From Warrior 2, straighten front leg, hinge at hip, hand to shin/ankle, top arm up. Rotate chest open.",
-              "notes": "Don't collapse bottom side. Use block/chair if needed."
-            },
-            {
-              "id": "m5",
-              "name": "Lizard Pose (Utthan Pristhasana)",
-              "sets": "2 × 45 sec per side",
-              "reps": null,
-              "durationSeconds": 45,
-              "restSeconds": 15,
-              "muscleGroup": "Hip Flexors / Groin / Deep Hip",
-              "description": "From down dog, step foot outside hand. Back knee down or lifted. Forearms to floor or hands. Sink hips.",
-              "notes": "Intense hip opener. Breathe into discomfort (not pain)."
-            },
-            {
-              "id": "m6",
-              "name": "Pigeon Pose (Eka Pada Rajakapotasana)",
-              "sets": "2 × 45 sec per side",
-              "reps": null,
-              "durationSeconds": 45,
-              "restSeconds": 15,
-              "muscleGroup": "Glutes / Piriformis / External Rotators",
-              "description": "Front knee bent, shin across mat. Back leg extended. Square hips. Fold forward.",
-              "notes": "Support front hip with blanket if floating. Exit slowly."
-            }
-          ]
-        },
-        {
-          "id": "skill",
-          "name": "Skill Practice – Basic Inversion",
-          "icon": "🤸",
-          "durationMinutes": 10,
-          "exercises": [
-            {
-              "id": "sk1",
-              "name": "Wall Walk Practice",
-              "sets": "3 attempts",
-              "reps": null,
-              "durationSeconds": null,
-              "restSeconds": 60,
-              "muscleGroup": "Shoulder Strength / Body Awareness / Overcoming Fear",
-              "description": "Feet on wall, hands on floor. Walk feet up, hands in toward wall. Hold top 5-10 sec. Walk down controlled.",
-              "notes": "Only go as high as comfortable. Builds shoulder stability for fighter guard. No freestanding handstands yet."
-            },
-            {
-              "id": "sk2",
-              "name": "Shoulder Taps (Wall Supported)",
-              "sets": "2 × 10 taps total (5 each hand)",
-              "reps": 10,
-              "durationSeconds": null,
-              "restSeconds": 45,
-              "muscleGroup": "Shoulder Stability / Anti-Rotation",
-              "description": "In wall walk position (or pike on box), tap opposite shoulder. Keep hips square, no rocking.",
-              "notes": "Quality > speed. If shaking hard: hold position without taps."
-            }
-          ]
-        },
-        {
-          "id": "breathing",
-          "name": "Breathing & Nervous System Reset",
-          "icon": "🫁",
-          "durationMinutes": 5,
-          "exercises": [
-            {
-              "id": "br1",
-              "name": "Box Breathing (4-4-4-4)",
-              "sets": "5 minutes",
-              "reps": null,
-              "durationSeconds": 300,
-              "restSeconds": 0,
-              "muscleGroup": "Parasympathetic Activation / Focus",
-              "description": "Inhale 4 sec → Hold 4 sec → Exhale 4 sec → Hold 4 sec. Repeat. Eyes closed.",
-              "notes": "Lowers cortisol, improves recovery, sharpens reaction time. Do daily."
-            }
-          ]
-        },
-        {
-          "id": "cooldown",
-          "name": "Self-Massage / Foam Rolling",
-          "icon": "🧘",
-          "durationMinutes": 5,
-          "exercises": [
-            {
-              "id": "cd1",
-              "name": "Foam Roll / Ball – Quads, IT Band, Glutes, Thoracic, Lats",
-              "sets": "5 minutes total",
-              "reps": null,
-              "durationSeconds": 300,
-              "restSeconds": 0,
-              "muscleGroup": "Myofascial Release / Recovery",
-              "description": "Slow roll. Pause 30 sec on tender spots. Breathe. Don't roll joints or lower back directly.",
-              "notes": "Lacrosse ball for glutes/pecs. Gentle – recovery not torture."
+              "durationSeconds": 1200,
+              "restSeconds": null,
+              "muscleGroup": "Active Recovery",
+              "description": "Easy walk, gentle stretching, foam rolling if desired. No intensity.",
+              "notes": "Only if you feel good. Skip if tired.",
+              "youtubeSearch": "foam rolling recovery"
             }
           ]
         }
@@ -807,10 +827,9 @@
     },
     {
       "day": 5,
-      "date": "2027-01-05",
-      "dayName": "Tuesday",
-      "focus": "Push Power + Plyometrics",
-      "estimatedDurationMinutes": 60,
+      "focus": "Push Power + Plyometrics (Upper)",
+      "estimatedDurationMinutes": 55,
+      "isRestDay": false,
       "sections": [
         {
           "id": "warmup",
@@ -827,7 +846,8 @@
               "restSeconds": 15,
               "muscleGroup": "Wrists / Forearms / Prehab",
               "description": "1) Wrist circles both ways. 2) Palm down, fingers back stretch. 3) Palm up, fingers down stretch. 4) Knuckle push-up position leans. 5) Finger pulses.",
-              "notes": "Non-negotiable for push-up longevity. Do before EVERY push session."
+              "notes": "Non-negotiable for push-up longevity. Do before EVERY push session.",
+              "youtubeSearch": "wrist warmup pushups calisthenics"
             },
             {
               "id": "w2",
@@ -838,7 +858,8 @@
               "restSeconds": 30,
               "muscleGroup": "Scapular Control / Serratus Anterior",
               "description": "Arms locked, retract & protract shoulder blades only. Full range.",
-              "notes": "Protects shoulders in all pressing."
+              "notes": "Protects shoulders in all pressing.",
+              "youtubeSearch": "scapular pushup serratus"
             },
             {
               "id": "w3",
@@ -849,18 +870,20 @@
               "restSeconds": 30,
               "muscleGroup": "Hamstrings / Shoulders / Core / Coordination",
               "description": "Stand → fold → walk hands to plank → walk feet to hands → stand. Controlled.",
-              "notes": "Dynamic posterior chain + shoulder prep."
+              "notes": "Dynamic posterior chain + shoulder prep.",
+              "youtubeSearch": "inch worm exercise"
             },
             {
               "id": "w4",
-              "name": "Explosive Push-Up Prep (Clap Progression)",
+              "name": "Explosive Push-Up Prep",
               "sets": "2 × 5 reps",
               "reps": 5,
               "durationSeconds": null,
               "restSeconds": 30,
               "muscleGroup": "Explosive Pressing Pattern",
               "description": "Push-up position. Lower fast, explode up – hands leave floor slightly. Land soft.",
-              "notes": "Just learning the intent. Don't force height yet."
+              "notes": "Just learning the intent. Don't force height yet.",
+              "youtubeSearch": "explosive pushup progression"
             }
           ]
         },
@@ -879,7 +902,12 @@
               "restSeconds": 90,
               "muscleGroup": "Chest / Shoulders / Triceps / Explosive Power",
               "description": "Lower controlled, explode up – hands leave floor (clap) or tap chest. Land soft, immediate next rep.",
-              "notes": "If clap too hard: explosive push-up without leaving floor (chest tap). Power > height."
+              "notes": "If clap too hard: explosive push-up without leaving floor (chest tap). Power > height.",
+              "easier": "Explosive without leaving floor / incline explosive",
+              "harder": "Clap behind back / feet elevated / plyo depth push-ups",
+              "youtubeSearch": "clap pushup progression",
+              "trackProgress": true,
+              "progressKey": "explosivePushups"
             },
             {
               "id": "s2",
@@ -890,7 +918,12 @@
               "restSeconds": 75,
               "muscleGroup": "Triceps / Inner Chest / Anterior Delts",
               "description": "Hands close, thumbs & index fingers touching (diamond). Elbows tight to ribs. Chest to hands.",
-              "notes": "Elbows back, not flared. Builds tricep extension for straight punches."
+              "notes": "Elbows back, not flared. Builds tricep extension for straight punches.",
+              "easier": "Incline diamond / knee diamond",
+              "harder": "Feet elevated / slower eccentric / pseudo planche lean",
+              "youtubeSearch": "diamond pushup form",
+              "trackProgress": true,
+              "progressKey": "diamondPushups"
             },
             {
               "id": "s3",
@@ -901,7 +934,12 @@
               "restSeconds": 90,
               "muscleGroup": "Shoulders (Anterior) / Biceps Tendon / Core / Straight Arm Strength",
               "description": "Push-up position, hands turned out slightly, lean forward past wrists. Lower, press. More lean = harder.",
-              "notes": "Start with slight lean. Builds bulletproof shoulders for guard & clinch. Wrist prep ESSENTIAL."
+              "notes": "Start with slight lean. Builds bulletproof shoulders for guard & clinch. Wrist prep ESSENTIAL.",
+              "easier": "Less lean / feet on floor / wall pseudo planche",
+              "harder": "More lean / feet elevated / full planche lean holds",
+              "youtubeSearch": "pseudo planche pushup tutorial",
+              "trackProgress": true,
+              "progressKey": "pseudoPlanchePushups"
             },
             {
               "id": "s4",
@@ -912,13 +950,19 @@
               "restSeconds": 75,
               "muscleGroup": "Shoulders (All Heads) / Triceps / Core Stability",
               "description": "Backpack on shoulders (front rack) or held at chest. Press overhead, lockout. Lower slow.",
-              "notes": "ALLOWED backpack use. Core tight, no arching lower back. Elbows slightly forward."
+              "notes": "ALLOWED backpack use. Core tight, no arching lower back. Elbows slightly forward.",
+              "easier": "Seated / lighter backpack / single-arm",
+              "harder": "Slower eccentric / pause at bottom / Z-press (seated no back support)",
+              "youtubeSearch": "standing overhead press form",
+              "trackProgress": true,
+              "progressKey": "overheadPress",
+              "allowBackpackWeight": true
             }
           ]
         },
         {
           "id": "core",
-          "name": "Fighter Core – Anti-Extension & Posterior Chain",
+          "name": "Fighter Core – Anti-Extension & Posterior",
           "icon": "🥋",
           "durationMinutes": 10,
           "exercises": [
@@ -931,7 +975,10 @@
               "restSeconds": 45,
               "muscleGroup": "Anti-Rotation / Anti-Extension / Shoulder Stability",
               "description": "Forearm plank → push up to high plank (one hand at a time) → lower back down. Alternate leading hand.",
-              "notes": "Hips DON'T rock. Imagine glass of water on lower back."
+              "notes": "Hips DON'T rock. Imagine glass of water on lower back.",
+              "easier": "Knees / slower transitions",
+              "harder": "Feet elevated / add backpack / longer holds",
+              "youtubeSearch": "plank to pushup alternating"
             },
             {
               "id": "c2",
@@ -942,26 +989,31 @@
               "restSeconds": 45,
               "muscleGroup": "Lower Back / Glutes / Posterior Chain",
               "description": "Face down, arms overhead. Lift chest + legs. Hold 15 sec, then pulse up/down small 15 sec.",
-              "notes": "Don't hyperextend neck – gaze down. Squeeze glutes."
+              "notes": "Don't hyperextend neck – gaze down. Squeeze glutes.",
+              "easier": "Arms by sides / alternate arm-leg",
+              "harder": "Longer hold / arms overhead / hold backpack",
+              "youtubeSearch": "superman exercise back"
             }
           ]
         },
         {
           "id": "conditioning",
-          "name": "Plyometric Circuit – Lower Body Power",
+          "name": "Plyometric Circuit – Upper Body Power",
           "icon": "⚡",
           "durationMinutes": 10,
           "exercises": [
             {
               "id": "cond1",
-              "name": "Plyo Circuit: Broad Jump → Lateral Bounds → Tuck Jumps",
-              "sets": "4 rounds × 40 sec work / 20 sec rest",
+              "name": "Plyo Push-Up Circuit",
+              "sets": "4 rounds × 30 sec work / 30 sec rest",
               "reps": null,
-              "durationSeconds": 40,
-              "restSeconds": 20,
-              "muscleGroup": "Explosive Leg Power / Multi-Directional / Fast-Twitch",
-              "description": "Exercise 1 (40s): Broad Jumps – max distance, stick landing. Rest 20s. Exercise 2 (40s): Lateral Bounds – side to side, hold landing 1 sec. Rest 20s. Exercise 3 (40s): Tuck Jumps – knees to chest. Rest 20s. Repeat 4 total rounds.",
-              "notes": "LAND SOFT. Toes → heels. Knees track toes. If form breaks: stop round."
+              "durationSeconds": 30,
+              "restSeconds": 30,
+              "muscleGroup": "Explosive Upper Power / Fast-Twitch",
+              "description": "Exercise 1 (30s): Clap push-ups. Rest 30s. Exercise 2 (30s): Plyo knee push-ups. Rest 30s. Exercise 3 (30s): Explosive wall push-offs. Rest 30s. Repeat 4 total rounds.",
+              "notes": "LAND SOFT. Quality over quantity. If form breaks: stop round.",
+              "timerType": "intervals",
+              "intervalsConfig": { "workSeconds": 30, "restSeconds": 30, "rounds": 12 }
             }
           ]
         },
@@ -979,7 +1031,8 @@
               "durationSeconds": 30,
               "restSeconds": 15,
               "muscleGroup": "Wrists / Forearms",
-              "description": "Palms down fingers back, palms up fingers down, back of hands down, fingers toward you. Gentle."
+              "description": "Palms down fingers back, palms up fingers down, back of hands down, fingers toward you. Gentle.",
+              "youtubeSearch": "wrist stretches calisthenics"
             },
             {
               "id": "cd2",
@@ -989,7 +1042,8 @@
               "durationSeconds": 30,
               "restSeconds": 15,
               "muscleGroup": "Triceps / Lats / Thoracic",
-              "description": "Arm overhead, bend elbow, hand down back. Other hand pulls elbow gently."
+              "description": "Arm overhead, bend elbow, hand down back. Other hand pulls elbow gently.",
+              "youtubeSearch": "tricep stretch overhead"
             },
             {
               "id": "cd3",
@@ -999,7 +1053,8 @@
               "durationSeconds": 30,
               "restSeconds": 15,
               "muscleGroup": "Pecs / Anterior Delts / Biceps",
-              "description": "Lie on foam roller vertically (spine supported), arms out to T. Or doorway stretch."
+              "description": "Lie on foam roller vertically (spine supported), arms out to T. Or doorway stretch.",
+              "youtubeSearch": "chest opener stretch"
             },
             {
               "id": "cd4",
@@ -1009,7 +1064,8 @@
               "durationSeconds": null,
               "restSeconds": 15,
               "muscleGroup": "Spine / Thoracic Rotation",
-              "description": "Cat-camel 10x. Then thread needle: on all fours, reach one arm under, shoulder to floor."
+              "description": "Cat-camel 10x. Then thread needle: on all fours, reach one arm under, shoulder to floor.",
+              "youtubeSearch": "thread the needle stretch"
             }
           ]
         }
@@ -1017,10 +1073,9 @@
     },
     {
       "day": 6,
-      "date": "2027-01-06",
-      "dayName": "Wednesday",
-      "focus": "Fight Simulation + Conditioning (Hardest Day)",
-      "estimatedDurationMinutes": 60,
+      "focus": "Fight Simulation + Conditioning (Hardest)",
+      "estimatedDurationMinutes": 55,
+      "isRestDay": false,
       "sections": [
         {
           "id": "warmup",
@@ -1037,7 +1092,8 @@
               "restSeconds": 0,
               "muscleGroup": "Full Body / Technique / Heart Rate",
               "description": "3 min light shadow boxing (50% speed). Then: leg swings, arm circles, hip circles, neck rolls, ankle circles. Stay moving.",
-              "notes": "Mental rehearsal starts now. Visualize the rounds ahead."
+              "notes": "Mental rehearsal starts now. Visualize the rounds ahead.",
+              "youtubeSearch": "shadow boxing warmup"
             }
           ]
         },
@@ -1056,7 +1112,9 @@
               "restSeconds": 60,
               "muscleGroup": "Fundamentals / Distance / Rhythm",
               "description": "Jab (1) – Cross (2) only. Move in/out, circle left/right. Hands return to face. Head off centerline.",
-              "notes": "Jab sets up everything. Snap it. Cross rotates hip. Breathe out on each strike."
+              "notes": "Jab sets up everything. Snap it. Cross rotates hip. Breathe out on each strike.",
+              "timerType": "rounds",
+              "roundsConfig": { "workSeconds": 180, "restSeconds": 60, "rounds": 1 }
             },
             {
               "id": "t2",
@@ -1067,7 +1125,9 @@
               "restSeconds": 60,
               "muscleGroup": "Combinations / Rotation / Power Transfer",
               "description": "Add lead hook (3). Combos: 1-2-3, 1-2-3-2. Pivot feet on hooks. Elbow at shoulder height.",
-              "notes": "Hook power from legs → hips → core → shoulder → fist. Not arm only."
+              "notes": "Hook power from legs → hips → core → shoulder → fist. Not arm only.",
+              "timerType": "rounds",
+              "roundsConfig": { "workSeconds": 180, "restSeconds": 60, "rounds": 1 }
             },
             {
               "id": "t3",
@@ -1078,7 +1138,9 @@
               "restSeconds": 60,
               "muscleGroup": "Level Changes / Liver/Spleen Targets / Defense",
               "description": "Add body hooks & straights. Level change: bend knees, not waist. Slip after each combo.",
-              "notes": "Body shots slow opponents. Exhale sharp. Slip = head moves inches, not feet."
+              "notes": "Body shots slow opponents. Exhale sharp. Slip = head moves inches, not feet.",
+              "timerType": "rounds",
+              "roundsConfig": { "workSeconds": 180, "restSeconds": 60, "rounds": 1 }
             },
             {
               "id": "t4",
@@ -1089,7 +1151,9 @@
               "restSeconds": 60,
               "muscleGroup": "Reaction / Evasion / Counter Setup",
               "description": "Visualize incoming: slip jab, roll hook, parry cross, pull back. Immediately counter 1-2. Reset.",
-              "notes": "Defense FIRST, counter second. Small moves. Eyes on 'opponent'."
+              "notes": "Defense FIRST, counter second. Small moves. Eyes on 'opponent'.",
+              "timerType": "rounds",
+              "roundsConfig": { "workSeconds": 180, "restSeconds": 60, "rounds": 1 }
             },
             {
               "id": "t5",
@@ -1100,7 +1164,9 @@
               "restSeconds": 60,
               "muscleGroup": "Flow / Creativity / Fight IQ",
               "description": "No rules. Mix all: feints, level changes, angles, defense, counters. Be unpredictable.",
-              "notes": "This is YOUR style emerging. Record 1 round/week to track progress."
+              "notes": "This is YOUR style emerging. Record 1 round/week to track progress.",
+              "timerType": "rounds",
+              "roundsConfig": { "workSeconds": 180, "restSeconds": 60, "rounds": 1 }
             }
           ]
         },
@@ -1119,7 +1185,12 @@
               "restSeconds": "Minimal (transition only)",
               "muscleGroup": "Lats / Biceps / Grip / Mental Toughness",
               "description": "1 pull-up → rest 10s → 2 pull-ups → rest 10s → 3 → 4 → 5 → 4 → 3 → 2 → 1. No dropping off bar if possible.",
-              "notes": "If fail mid-pyramid: do negatives or band-assisted to complete numbers. Track total time."
+              "notes": "If fail mid-pyramid: do negatives or band-assisted to complete numbers. Track total time.",
+              "easier": "Band-assisted / negative-only pyramid",
+              "harder": "Weighted / muscle-up transition practice at top",
+              "youtubeSearch": "pullup pyramid workout",
+              "trackProgress": true,
+              "progressKey": "pullupPyramid"
             },
             {
               "id": "f2",
@@ -1130,7 +1201,12 @@
               "restSeconds": "Minimal (transition only)",
               "muscleGroup": "Chest / Shoulders / Triceps / Core / Mental Toughness",
               "description": "Same format: 1 push-up → 10s → 2 → 3 → 4 → 5 → 4 → 3 → 2 → 1. Perfect form every rep.",
-              "notes": "Chest to floor. Lockout top. If form breaks: drop to knees to finish numbers."
+              "notes": "Chest to floor. Lockout top. If form breaks: drop to knees to finish numbers.",
+              "easier": "Knee push-ups / incline",
+              "harder": "Diamond / archer / pseudo planche pyramid",
+              "youtubeSearch": "pushup pyramid workout",
+              "trackProgress": true,
+              "progressKey": "pushupPyramid"
             }
           ]
         },
@@ -1142,14 +1218,17 @@
           "exercises": [
             {
               "id": "cf1",
-              "name": "Hollow → Arch Rocks (Hollow Body Rocks)",
+              "name": "Hollow → Arch Rocks",
               "sets": "3 × 30 sec",
               "reps": null,
               "durationSeconds": 30,
               "restSeconds": 30,
               "muscleGroup": "Full Anterior & Posterior Chain / Body Control",
               "description": "Hollow hold → rock forward/back without losing shape. Then flip to arch (superman) → rock. Smooth.",
-              "notes": "Builds the 'spring' for explosive movement. Keep lower back glued (hollow) / glutes squeezed (arch)."
+              "notes": "Builds the 'spring' for explosive movement. Keep lower back glued (hollow) / glutes squeezed (arch).",
+              "easier": "Smaller rocks / tuck position",
+              "harder": "Full extension / faster rocks / longer duration",
+              "youtubeSearch": "hollow body rocks arch rocks"
             }
           ]
         },
@@ -1157,7 +1236,7 @@
           "id": "cooldown",
           "name": "Cool-Down",
           "icon": "🧘",
-          "durationMinutes": 10,
+          "durationMinutes": 5,
           "exercises": [
             {
               "id": "cd1",
@@ -1167,7 +1246,8 @@
               "durationSeconds": 180,
               "restSeconds": 0,
               "muscleGroup": "Heart Rate Deceleration / Mental Reset",
-              "description": "Super slow motion. Focus on form, breathing, relaxation. Heart rate under 120."
+              "description": "Super slow motion. Focus on form, breathing, relaxation. Heart rate under 120.",
+              "youtubeSearch": "slow shadow boxing cooldown"
             },
             {
               "id": "cd2",
@@ -1177,7 +1257,8 @@
               "durationSeconds": 420,
               "restSeconds": 0,
               "muscleGroup": "Recovery / Parasympathetic",
-              "description": "Child's pose → Pigeon both sides → Frog → Hamstring → Hip flexor → Chest opener → Neck → Wrists. 30-45 sec each. Breathe."
+              "description": "Child's pose → Pigeon both sides → Frog → Hamstring → Hip flexor → Chest opener → Neck → Wrists. 30-45 sec each. Breathe.",
+              "youtubeSearch": "full body stretch routine"
             }
           ]
         }
@@ -1185,14 +1266,13 @@
     },
     {
       "day": 7,
-      "date": "2027-01-07",
-      "dayName": "Thursday",
       "focus": "Full Body Skill + Mobility",
       "estimatedDurationMinutes": 50,
+      "isRestDay": false,
       "sections": [
         {
           "id": "skill",
-          "name": "Skill Development – Pulling Power Progression",
+          "name": "Skill Development – Pulling Power",
           "icon": "🎯",
           "durationMinutes": 15,
           "exercises": [
@@ -1205,18 +1285,24 @@
               "restSeconds": 60,
               "muscleGroup": "False Grip Strength / Wrist / Forearm / Transition Prep",
               "description": "Grip bar with wrist over (false grip). Hang 15-20 sec. Then false grip rows (feet on floor, lean back). Builds wrist strength for muscle-up transition later.",
-              "notes": "Uncomfortable at first. Wrist adapts. Chalk helps. This is FOUNDATION for advanced pulling."
+              "notes": "Uncomfortable at first. Wrist adapts. Chalk helps. This is FOUNDATION for advanced pulling.",
+              "easier": "False grip dead hang only / band-assisted rows",
+              "harder": "False grip pull-ups / longer holds",
+              "youtubeSearch": "false grip pullup tutorial"
             },
             {
               "id": "sk2",
-              "name": "Pull-Up Transition Drill (Band Assisted)",
-              "sets": "3 × 5 reps",
-              "reps": 5,
+              "name": "Explosive High Pull-Ups (Chest to Bar)",
+              "sets": "3 × 5-8 reps",
+              "reps": "5-8",
               "durationSeconds": null,
-              "restSeconds": 60,
-              "muscleGroup": "Transition Mechanics / Explosive Pull / Dip Strength",
-              "description": "Band on bar. False grip. Explosive pull to sternum → fast sit-through (transition) → press out to straight arms (dip top). Lower controlled.",
-              "notes": "Don't muscle it – SPEED through transition. Band makes it learnable. Film yourself."
+              "restSeconds": 90,
+              "muscleGroup": "Explosive Pull / High Pull Mechanics",
+              "description": "Explosive pull to sternum/lower chest. Focus on SPEED. Lower controlled. This builds the pull for muscle-up later.",
+              "notes": "Speed through the middle. Don't muscle it – EXPLODE. Film yourself.",
+              "easier": "Band-assisted high pulls / jumping high pulls",
+              "harder": "Clapping pull-ups / muscle-up negatives",
+              "youtubeSearch": "explosive high pullup chest to bar"
             }
           ]
         },
@@ -1234,7 +1320,8 @@
               "durationSeconds": null,
               "restSeconds": 15,
               "muscleGroup": "Cervical Spine",
-              "description": "Slow full circles. Chin to chest → ear to shoulder → back → other shoulder. No cracking."
+              "description": "Slow full circles. Chin to chest → ear to shoulder → back → other shoulder. No cracking.",
+              "youtubeSearch": "neck CARs controlled articular rotations"
             },
             {
               "id": "car2",
@@ -1244,7 +1331,8 @@
               "durationSeconds": null,
               "restSeconds": 15,
               "muscleGroup": "Glenohumeral Joint / Scapula",
-              "description": "Arm straight. Thumb up → reach up → back → down → forward. Max pain-free circle. Scapula moves WITH arm."
+              "description": "Arm straight. Thumb up → reach up → back → down → forward. Max pain-free circle. Scapula moves WITH arm.",
+              "youtubeSearch": "shoulder CARs controlled articular rotations"
             },
             {
               "id": "car3",
@@ -1254,7 +1342,8 @@
               "durationSeconds": null,
               "restSeconds": 15,
               "muscleGroup": "T-Spine Rotation / Flexion-Extension",
-              "description": "Sit tall, hands crossed on chest. Rotate max each side. Then cat-camel seated: flex/extend spine segmentally."
+              "description": "Sit tall, hands crossed on chest. Rotate max each side. Then cat-camel seated: flex/extend spine segmentally.",
+              "youtubeSearch": "thoracic spine CARs"
             },
             {
               "id": "car4",
@@ -1264,7 +1353,8 @@
               "durationSeconds": null,
               "restSeconds": 15,
               "muscleGroup": "Hip Capsule / Femoral Rotation",
-              "description": "Knee up → open out → circle back → down. Then reverse. Keep pelvis stable. Cramping = good (control)."
+              "description": "Knee up → open out → circle back → down. Then reverse. Keep pelvis stable. Cramping = good (control).",
+              "youtubeSearch": "hip CARs controlled articular rotations"
             },
             {
               "id": "car5",
@@ -1274,7 +1364,8 @@
               "durationSeconds": null,
               "restSeconds": 10,
               "muscleGroup": "Talus / Subtalar / Foot Intrinsics",
-              "description": "Seated or standing. Slow full circles. Point → in → flex → out. Toes spread."
+              "description": "Seated or standing. Slow full circles. Point → in → flex → out. Toes spread.",
+              "youtubeSearch": "ankle CARs mobility"
             }
           ]
         },
@@ -1292,7 +1383,8 @@
               "durationSeconds": null,
               "restSeconds": 30,
               "muscleGroup": "Anti-Extension / Coordination / Breathing",
-              "description": "Back flat on floor (press down). Opposite arm/leg extend. Exhale on extension. Slow."
+              "description": "Back flat on floor (press down). Opposite arm/leg extend. Exhale on extension. Slow.",
+              "youtubeSearch": "dead bug core exercise"
             },
             {
               "id": "lc2",
@@ -1302,17 +1394,19 @@
               "durationSeconds": null,
               "restSeconds": 30,
               "muscleGroup": "Anti-Rotation / Posterior Chain / Coordination",
-              "description": "On all fours. Opposite arm/leg extend. Hips level. Hold 3 sec. Squeeze glute."
+              "description": "On all fours. Opposite arm/leg extend. Hips level. Hold 3 sec. Squeeze glute.",
+              "youtubeSearch": "bird dog exercise"
             },
             {
               "id": "lc3",
-              "name": "Plank Variations (Front → Side → Front)",
-              "sets": "3 × 30 sec total (10s front / 10s side / 10s other side)",
+              "name": "Plank Flow (Front → Side → Front)",
+              "sets": "3 × 40 sec total",
               "reps": null,
-              "durationSeconds": 30,
+              "durationSeconds": 40,
               "restSeconds": 45,
               "muscleGroup": "Full Core Integration",
-              "description": "Flow: front plank 10s → roll to side 10s → front 10s → other side 10s. No hips drop."
+              "description": "Flow: front plank 10s → roll to side 10s → front 10s → other side 10s. No hips drop.",
+              "youtubeSearch": "plank flow side plank"
             }
           ]
         },
@@ -1331,7 +1425,8 @@
               "restSeconds": 0,
               "muscleGroup": "Mind / Nervous System / Skill Consolidation",
               "description": "Eyes closed. See yourself: perfect technique, explosive power, calm under pressure. Feel the movements. Breath slow.",
-              "notes": "Neuroscience: visualization activates same motor pathways. 5 min daily = faster skill acquisition."
+              "notes": "Neuroscience: visualization activates same motor pathways. 5 min daily = faster skill acquisition.",
+              "youtubeSearch": "sports visualization meditation"
             },
             {
               "id": "cd1",
@@ -1341,38 +1436,19 @@
               "durationSeconds": 300,
               "restSeconds": 0,
               "muscleGroup": "Recovery / Parasympathetic Reset",
-              "description": "Gentle flow: child's pose → cat-camel → downward dog → low lunge → pigeon → supine twist → happy baby → savasana 1 min."
+              "description": "Gentle flow: child's pose → cat-camel → downward dog → low lunge → pigeon → supine twist → happy baby → savasana 1 min.",
+              "youtubeSearch": "full body yoga flow cool down"
             }
           ]
         }
       ]
     }
   ],
-  "progressionRules": {
-    "weekly": [
-      "Pull-ups/Chin-ups: +1 rep per set until 4×10, then add 1kg backpack or advance variation",
-      "Push-ups: When 3×15 easy → progress: Diamond → Archer → Pseudo Planche",
-      "Bulgarian Split Squats: Add backpack weight when 3×12/leg easy",
-      "Conditioning: Reduce rest 10 sec/week OR add 1 round",
-      "Shadow Boxing: Record 1 round/week → review technique"
-    ],
-    "deload": "Every 4th week: Volume 50%, intensity same. Focus on form & recovery.",
-    "tracking": "Log every session: date, sets×reps, weight (backpack), RPE (1-10), notes"
-  },
   "nutritionSleep": {
     "protein": "1.6–2g per kg bodyweight daily (eggs, dal, chicken, paneer, curd, whey)",
     "hydration": "3+ liters water daily",
     "sleep": "8–9 hours non-negotiable (growth hormone peak at 14)",
     "preWorkout": "Banana + peanut butter 45 min before",
     "postWorkout": "Protein + carbs within 30 min (milk+eggs / paneer roti / whey + fruit)"
-  },
-  "safety": {
-    "rules": [
-      "Sharp joint pain = STOP immediately. Muscle burn = OK.",
-      "Warm-up 10 min NON-NEGOTIABLE at age 14.",
-      "Form > reps > weight. Always.",
-      "If sick/fatigued/sore: active recovery or rest.",
-      "Growth plates open at 14 – no maximal spinal loading, no failed reps on heavy compounds."
-    ]
   }
 }

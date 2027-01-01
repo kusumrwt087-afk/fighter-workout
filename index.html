@@ -2,8 +2,13 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Fighter Workout System - 7 Day Program</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0a0a0b">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Fighter Workout">
+    <title>Fighter Workout System</title>
+    <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="assets/css/style.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -11,19 +16,19 @@
 </head>
 <body>
     <div class="app-container">
-        <!-- Header -->
-        <header class="header">
+        <!-- Header / Top Nav (Desktop) -->
+        <header class="header" id="topNav" role="banner">
             <div class="header-content">
                 <div class="logo">
-                    <span class="logo-icon">🥊</span>
-                    <h1>Fighter Workout System</h1>
+                    <span class="logo-icon" aria-hidden="true">🥊</span>
+                    <h1>Fighter Workout</h1>
                 </div>
                 <div class="header-meta">
                     <div class="date-display" id="currentDate"></div>
-                    <div class="progress-ring" id="progressRing">
-                        <svg class="progress-svg" width="60" height="60">
-                            <circle class="progress-bg" cx="30" cy="30" r="26"></circle>
-                            <circle class="progress-fill" cx="30" cy="30" r="26" id="progressCircle"></circle>
+                    <div class="progress-ring" id="progressRing" role="img" aria-label="Weekly progress">
+                        <svg class="progress-svg" width="56" height="56" viewBox="0 0 56 56">
+                            <circle class="progress-bg" cx="28" cy="28" r="24"></circle>
+                            <circle class="progress-fill" cx="28" cy="28" r="24" id="progressCircle"></circle>
                         </svg>
                         <span class="progress-text" id="progressText">0/7</span>
                     </div>
@@ -34,26 +39,89 @@
 
         <!-- Main Content -->
         <main class="main" id="mainContent" role="main">
-            <!-- Day content will be injected here -->
+            <!-- Dynamic content injected here -->
         </main>
 
-        <!-- Bottom Navigation (Mobile) -->
-        <nav class="bottom-nav" id="bottomNav" role="tablist" aria-label="Quick day navigation"></nav>
+        <!-- Bottom Nav (Mobile) - Single Nav Bar -->
+        <nav class="bottom-nav" id="bottomNav" role="tablist" aria-label="Main navigation">
+            <button class="nav-btn" data-view="today" role="tab" aria-selected="true" aria-label="Today's workout">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                <span class="nav-label">Today</span>
+            </button>
+            <button class="nav-btn" data-view="calendar" role="tab" aria-selected="false" aria-label="Calendar view">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                <span class="nav-label">Calendar</span>
+            </button>
+            <button class="nav-btn nav-btn-primary" data-view="workout" role="tab" aria-selected="false" aria-label="Start workout mode">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                <span class="nav-label">Workout</span>
+            </button>
+            <button class="nav-btn" data-view="history" role="tab" aria-selected="false" aria-label="History & progress">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                <span class="nav-label">History</span>
+            </button>
+            <button class="nav-btn" data-view="settings" role="tab" aria-selected="false" aria-label="Settings">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001 1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"></path></svg>
+                <span class="nav-label">Settings</span>
+            </button>
+        </nav>
 
-        <!-- Timer Modal -->
+        <!-- Floating Action Button (Desktop Workout Start) -->
+        <button class="fab" id="fabWorkout" aria-label="Start workout mode" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+        </button>
+
+        <!-- ========== MODALS ========== -->
+
+        <!-- Pain Check Modal (Before Workout) -->
+        <div class="modal-overlay" id="painCheckModal" role="dialog" aria-modal="true" aria-labelledby="painCheckTitle" hidden>
+            <div class="modal modal-alert">
+                <div class="modal-header alert-header">
+                    <svg class="alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                    <h2 id="painCheckTitle">Safety Check</h2>
+                </div>
+                <div class="pain-check-content">
+                    <p class="pain-check-question">Do you have any <strong>sharp joint pain</strong> right now?</p>
+                    <p class="pain-check-hint">Muscle soreness = OK. Sharp pain in knees, shoulders, elbows, back = STOP.</p>
+                    <div class="pain-check-options">
+                        <button class="btn btn-danger btn-lg" id="painYes" aria-label="Yes, I have sharp pain">Yes, Sharp Pain</button>
+                        <button class="btn btn-primary btn-lg" id="painNo" aria-label="No sharp pain, ready to train">Ready to Train</button>
+                    </div>
+                    <p class="pain-check-rule">⚠️ If sharp pain: STOP. Tell an adult/coach. Do not train through joint pain.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Timer Modal (Rest / Round / EMOM / Intervals) -->
         <div class="modal-overlay" id="timerModal" role="dialog" aria-modal="true" aria-labelledby="timerTitle" hidden>
-            <div class="modal">
+            <div class="modal modal-timer">
                 <div class="modal-header">
                     <h2 id="timerTitle">Rest Timer</h2>
                     <button class="modal-close" id="closeTimer" aria-label="Close timer">&times;</button>
                 </div>
-                <div class="timer-display" id="timerDisplay">00:00</div>
-                <div class="timer-controls">
-                    <button class="btn btn-secondary" id="timerPause">Pause</button>
-                    <button class="btn btn-danger" id="timerReset">Reset</button>
-                    <button class="btn btn-primary" id="timerStart">Start</button>
+                <div class="timer-display-wrap">
+                    <div class="timer-display" id="timerDisplay" role="timer" aria-live="polite">00:00</div>
+                    <div class="timer-type-badge" id="timerTypeBadge"></div>
                 </div>
-                <div class="timer-presets" id="timerPresets"></div>
+                <div class="timer-progress" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" id="timerProgressBar">
+                    <div class="timer-progress-fill" id="timerProgressFill"></div>
+                </div>
+                <div class="timer-controls" id="timerControls">
+                    <button class="btn btn-secondary btn-lg" id="timerPause" aria-label="Pause timer">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+                        <span>Pause</span>
+                    </button>
+                    <button class="btn btn-danger btn-lg" id="timerReset" aria-label="Reset timer">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
+                        <span>Reset</span>
+                    </button>
+                    <button class="btn btn-primary btn-lg" id="timerStart" aria-label="Start timer">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                        <span>Start</span>
+                    </button>
+                </div>
+                <div class="timer-presets" id="timerPresets" role="group" aria-label="Quick time presets"></div>
+                <div class="timer-round-info" id="timerRoundInfo" hidden></div>
             </div>
         </div>
 
@@ -71,15 +139,63 @@
         <!-- Complete Day Celebration -->
         <div class="modal-overlay" id="celebrationModal" role="dialog" aria-modal="true" aria-labelledby="celebrationTitle" hidden>
             <div class="modal celebration-modal">
-                <div class="celebration-icon">🏆</div>
+                <div class="celebration-icon" aria-hidden="true">🏆</div>
                 <h2 id="celebrationTitle">Day Complete!</h2>
                 <p class="celebration-message" id="celebrationMessage"></p>
                 <div class="celebration-stats" id="celebrationStats"></div>
-                <button class="btn btn-primary btn-lg" id="celebrationClose">Continue</button>
+                <button class="btn btn-primary btn-lg" id="celebrationClose" aria-label="Continue to next day">Continue</button>
             </div>
         </div>
+
+        <!-- Settings Modal -->
+        <div class="modal-overlay" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+            <div class="modal modal-lg">
+                <div class="modal-header">
+                    <h2 id="settingsTitle">Settings</h2>
+                    <button class="modal-close" id="closeSettings" aria-label="Close settings">&times;</button>
+                </div>
+                <div class="settings-content" id="settingsContent"></div>
+            </div>
+        </div>
+
+        <!-- Backup/Restore Modal -->
+        <div class="modal-overlay" id="backupModal" role="dialog" aria-modal="true" aria-labelledby="backupTitle" hidden>
+            <div class="modal modal-lg">
+                <div class="modal-header">
+                    <h2 id="backupTitle">Backup & Restore</h2>
+                    <button class="modal-close" id="closeBackup" aria-label="Close backup">&times;</button>
+                </div>
+                <div class="backup-content" id="backupContent"></div>
+            </div>
+        </div>
+
+        <!-- YouTube Search Modal -->
+        <div class="modal-overlay" id="youtubeModal" role="dialog" aria-modal="true" aria-labelledby="youtubeTitle" hidden>
+            <div class="modal">
+                <div class="modal-header">
+                    <h2 id="youtubeTitle">Form Help</h2>
+                    <button class="modal-close" id="closeYoutube" aria-label="Close form help">&times;</button>
+                </div>
+                <div class="youtube-content" id="youtubeContent"></div>
+            </div>
+        </div>
+
+        <!-- Wake Lock Indicator -->
+        <div class="wake-lock-indicator" id="wakeLockIndicator" hidden aria-live="polite">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l22 22"></path><path d="M12 7v10"></path><path d="M7 12h10"></path></svg>
+            <span>Screen Stay On</span>
+        </div>
+
     </div>
 
     <script type="module" src="assets/js/app.js"></script>
+    <script>
+        // Register Service Worker with relative path for GitHub Pages
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js', { scope: './' })
+                .then(reg => console.log('[SW] Registered:', reg.scope))
+                .catch(err => console.log('[SW] Registration failed:', err));
+        }
+    </script>
 </body>
 </html>

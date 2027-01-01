@@ -1,16 +1,17 @@
 /**
- * Fighter Workout System - Service Worker
- * Offline-first caching for workout data and assets
+ * Fighter Workout System - Service Worker v2.0
+ * Offline-first caching with relative paths for GitHub Pages
+ * Version bump to force updates
  */
 
-const CACHE_NAME = 'fighter-workout-v1';
+const CACHE_NAME = 'fighter-workout-v2';
 const ASSETS_TO_CACHE = [
-    '/',
-    '/index.html',
-    '/assets/css/style.css',
-    '/assets/js/app.js',
-    '/assets/data/workout.json',
-    '/README.md'
+    './',
+    './index.html',
+    './manifest.json',
+    './assets/css/style.css',
+    './assets/js/app.js',
+    './assets/data/workout.json'
 ];
 
 // Install - cache core assets
@@ -19,7 +20,7 @@ self.addEventListener('install', (event) => {
         caches.open(CACHE_NAME)
             .then((cache) => {
                 console.log('[SW] Caching core assets');
-                return cache.addAll(ASSETS_TO_CACHE);
+                return cache.addAll(ASSETS_TO_CACHE.map(url => new Request(url, { credentials: 'same-origin' })));
             })
             .then(() => self.skipWaiting())
     );
@@ -40,7 +41,7 @@ self.addEventListener('activate', (event) => {
     );
 });
 
-// Fetch - network first for HTML, cache first for assets
+// Fetch - cache first for assets, network first for HTML
 self.addEventListener('fetch', (event) => {
     const { request } = event;
     const url = new URL(request.url);
@@ -52,7 +53,7 @@ self.addEventListener('fetch', (event) => {
     if (!url.protocol.startsWith('http')) return;
 
     // HTML - network first, fallback to cache
-    if (request.headers.get('accept')?.includes('text/html')) {
+    if (request.headers.get('accept')?.includes('text/html') || request.mode === 'navigate') {
         event.respondWith(
             fetch(request)
                 .then((response) => {
@@ -67,10 +68,13 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Assets (CSS, JS, JSON) - cache first, fallback to network
+    // Assets (CSS, JS, JSON, manifest) - cache first, fallback to network
     if (request.destination === 'style' ||
         request.destination === 'script' ||
-        url.pathname.endsWith('.json')) {
+        request.destination === 'manifest' ||
+        url.pathname.endsWith('.json') ||
+        url.pathname.endsWith('.css') ||
+        url.pathname.endsWith('.js')) {
         event.respondWith(
             caches.match(request)
                 .then((cached) => {
@@ -82,7 +86,8 @@ self.addEventListener('fetch', (event) => {
                                 caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
                             }
                             return response;
-                        });
+                        })
+                        .catch(() => cached);
                 })
         );
         return;
@@ -95,14 +100,9 @@ self.addEventListener('fetch', (event) => {
     );
 });
 
-// Background sync for future enhancements
-self.addEventListener('sync', (event) => {
-    if (event.tag === 'sync-workout-data') {
-        event.waitUntil(syncWorkoutData());
+// Handle messages from client (e.g., skipWaiting)
+self.addEventListener('message', (event) => {
+    if (event.data === 'skipWaiting') {
+        self.skipWaiting();
     }
 });
-
-async function syncWorkoutData() {
-    // Placeholder for future cloud sync
-    console.log('[SW] Background sync triggered');
-}

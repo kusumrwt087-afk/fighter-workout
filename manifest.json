@@ -1,0 +1,37 @@
+{
+    "name": "Fighter Workout System",
+    "short_name": "Fighter Workout",
+    "description": "7-day fighter-style workout program for returning athletes. Knee-safe, date-wise, offline-capable.",
+    "start_url": "./index.html",
+    "display": "standalone",
+    "background_color": "#0a0a0b",
+    "theme_color": "#ef4444",
+    "orientation": "portrait-primary",
+    "scope": "./",
+    "icons": [
+        {
+            "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥊</text></svg>",
+            "sizes": "any",
+            "type": "image/svg+xml",
+            "purpose": "any maskable"
+        }
+    ],
+    "categories": ["health", "fitness", "sports"],
+    "screenshots": [],
+    "shortcuts": [
+        {
+            "name": "Start Workout",
+            "short_name": "Workout",
+            "description": "Start today's workout in guided mode",
+            "url": "./index.html#workout",
+            "icons": [{ "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>▶️</text></svg>" }]
+        },
+        {
+            "name": "View History",
+            "short_name": "History",
+            "description": "View your workout history and progress",
+            "url": "./index.html#history",
+            "icons": [{ "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>" }]
+        }
+    ]
+}
