@@ -1454,13 +1454,30 @@ function toggleExerciseComplete(exerciseKey, btn) {
 }
 
 function markDayComplete(day) {
+    if (!day) return;
     const dayKey = getDayKey(State.currentWeek, State.currentDayIndex);
+    if (State.completedDays.has(dayKey)) return;
+
+    if (!day.isRestDay) {
+        const exercises = day.sections.flatMap(section => section.exercises);
+        const incomplete = exercises.filter(exercise => {
+            const key = getExerciseKey(State.currentWeek, State.currentDayIndex, exercise.id);
+            const logs = State.exerciseLogs.get(key);
+            return !State.completedExercises.has(key) && !(Array.isArray(logs) && logs.length > 0);
+        });
+        if (incomplete.length) {
+            alert(`Complete or mark all exercises first. ${incomplete.length} of ${exercises.length} are still pending.`);
+            return;
+        }
+    }
+
     State.completedDays.add(dayKey);
     saveToStorage('completedDays', [...State.completedDays]);
     updateDayTabs();
     updateProgressRing();
     renderTodayView();
     showCelebration(day);
+    setTimeout(showProgramCompletion, 250);
 }
 
 // ========================================
@@ -2548,64 +2565,89 @@ function resetAllData() {
 function openTimerModal(seconds, label, type = 'rest', config = {}, onComplete) {
     const modal = $('#timerModal');
     if (!modal) return;
+    const duration = Number(seconds);
+    if (!Number.isFinite(duration) || duration <= 0) return;
 
-    State.timer.targetDuration = seconds * 1000;
-    State.timer.remaining = seconds;
+    stopTimer();
+    State.timer = {
+        interval: null, startTime: 0, targetDuration: duration * 1000,
+        elapsedMs: 0, remaining: duration, isRunning: false, type,
+        config: { ...(config || {}) },
+        roundState: { current: 1, total: Number(config?.rounds) || 1, phase: 'work' },
+        onTick: null, onPhaseChange: null, onComplete: null
+    };
 
     $('#timerTitle').textContent = label;
-    updateTimerDisplay();
-
-    // Presets
+    const presetsEl = $('#timerPresets');
+    presetsEl.hidden = type !== 'rest';
     const presets = [30, 60, 90, 120, 180, 240, 300];
-    $('#timerPresets').innerHTML = presets.map(t => `
-        <button class="timer-preset-btn ${t === seconds ? 'active' : ''}" data-seconds="${t}">${formatTime(t)}</button>
+    presetsEl.innerHTML = presets.map(time => `
+        <button class="timer-preset-btn ${time === duration ? 'active' : ''}" data-seconds="${time}">${formatTime(time)}</button>
     `).join('');
 
     $$('#timerPresets .timer-preset-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-            $$('#timerPresets .timer-preset-btn').forEach(b => b.classList.remove('active'));
+            $$('#timerPresets .timer-preset-btn').forEach(item => item.classList.remove('active'));
             btn.classList.add('active');
-            const secs = parseInt(btn.dataset.seconds, 10);
+            const nextDuration = Number(btn.dataset.seconds);
             resetTimer();
-            State.timer.targetDuration = secs * 1000;
-            State.timer.remaining = secs;
+            State.timer.targetDuration = nextDuration * 1000;
+            State.timer.remaining = nextDuration;
             updateTimerDisplay();
         });
     });
 
-    // Start/Pause/Reset
-    $('#timerStart').onclick = () => {
+    const startButton = $('#timerStart');
+    const showStart = () => {
+        startButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Start</span>';
+    };
+    const showPause = () => {
+        startButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg><span>Pause</span>';
+    };
+
+    startButton.onclick = () => {
         if (State.timer.isRunning) {
             pauseTimer();
-            $('#timerStart').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Resume</span>';
-        } else {
-            startTimer({
-                duration: State.timer.remaining,
-                type,
-                config,
-                onComplete: () => {
-                    $('#timerStart').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Start</span>';
-                    if (onComplete) onComplete();
-                }
-            });
-            $('#timerStart').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg><span>Pause</span>';
+            startButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Resume</span>';
+            return;
         }
+        if (State.timer.elapsedMs > 0) {
+            resumeTimer();
+            if (State.timer.isRunning) showPause();
+            return;
+        }
+        startTimer({
+            duration,
+            type,
+            config,
+            onComplete: () => {
+                showStart();
+                if (typeof onComplete === 'function') onComplete();
+            }
+        });
+        if (State.timer.isRunning) showPause();
     };
+
     $('#timerPause').onclick = () => {
         if (State.timer.isRunning) {
             pauseTimer();
-            $('#timerStart').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Resume</span>';
+            startButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Resume</span>';
         } else {
             resumeTimer();
-            $('#timerStart').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg><span>Pause</span>';
+            if (State.timer.isRunning) showPause();
         }
     };
     $('#timerReset').onclick = () => {
         resetTimer();
-        $('#timerStart').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Start</span>';
+        showStart();
     };
-    $('#closeTimer').onclick = () => { stopTimer(); closeModal('timerModal'); };
+    $('#closeTimer').onclick = () => {
+        stopTimer();
+        closeModal('timerModal');
+    };
 
+    showStart();
+    updateTimerDisplay();
     modal.hidden = false;
     setTimeout(() => $('#timerStart')?.focus(), 100);
 }
