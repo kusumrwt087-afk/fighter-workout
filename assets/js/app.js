@@ -150,7 +150,9 @@ const StorageManager = {
                 await this._idbPut('state', data);
                 return;
             } catch (e) {
-                console.warn('[Storage] IndexedDB save failed, falling back to localStorage:', e);
+                console.warn('[Storage] IndexedDB save failed, switching to localStorage:', e);
+                try { this.db.close(); } catch {}
+                this.db = null;
             }
         }
 
@@ -171,7 +173,9 @@ const StorageManager = {
                 const result = await this._idbGet('state', prefixedKey);
                 if (result) return result.value;
             } catch (e) {
-                console.warn('[Storage] IndexedDB load failed, falling back to localStorage:', e);
+                console.warn('[Storage] IndexedDB load failed, switching to localStorage:', e);
+                try { this.db.close(); } catch {}
+                this.db = null;
             }
         }
 
@@ -218,21 +222,26 @@ const StorageManager = {
     },
 
     async getAllKeys() {
-        // Merge both stores: older app versions may have data only in localStorage
-        // while a fresh IndexedDB database already exists.
+        // Backups live in their own store/keyspace and are not ordinary app state.
         const localKeys = Object.keys(localStorage)
-            .filter(key => key.startsWith(STORAGE_PREFIX))
+            .filter(key => key.startsWith(STORAGE_PREFIX) && !key.startsWith(STORAGE_PREFIX + 'backup_'))
             .map(key => key.slice(STORAGE_PREFIX.length));
         if (!this.db) return [...new Set(localKeys)];
 
-        const idbKeys = await new Promise((resolve, reject) => {
-            const tx = this.db.transaction('state', 'readonly');
-            const store = tx.objectStore('state');
-            const request = store.getAllKeys();
-            request.onsuccess = () => resolve(request.result.map(key => String(key).slice(STORAGE_PREFIX.length)));
-            request.onerror = () => reject(request.error);
-        });
-        return [...new Set([...idbKeys, ...localKeys])];
+        try {
+            const idbKeys = await new Promise((resolve, reject) => {
+                const tx = this.db.transaction('state', 'readonly');
+                const request = tx.objectStore('state').getAllKeys();
+                request.onsuccess = () => resolve(request.result.map(key => String(key).slice(STORAGE_PREFIX.length)));
+                request.onerror = () => reject(request.error);
+            });
+            return [...new Set([...idbKeys, ...localKeys])];
+        } catch (error) {
+            console.warn('[Storage] Could not read IndexedDB keys; using localStorage:', error);
+            try { this.db.close(); } catch {}
+            this.db = null;
+            return [...new Set(localKeys)];
+        }
     },
 
     async createBackup() {
@@ -299,27 +308,82 @@ const StorageManager = {
     },
 
     async importFullState(state) {
-        for (const [key, value] of Object.entries(state)) {
-            await this.save(key, value);
+        const entries = Object.entries(state || {});
+        if (this.db) {
+            await new Promise((resolve, reject) => {
+                let settled = false;
+                const tx = this.db.transaction('state', 'readwrite');
+                const store = tx.objectStore('state');
+                store.clear();
+                entries.forEach(([key, value]) => {
+                    store.put({
+                        key: STORAGE_PREFIX + key,
+                        value,
+                        timestamp: Date.now(),
+                        version: STORAGE_VERSION
+                    });
+                });
+                tx.oncomplete = () => {
+                    if (!settled) { settled = true; resolve(); }
+                };
+                tx.onerror = () => {
+                    if (!settled) { settled = true; reject(tx.error || new Error('Could not import workout data')); }
+                };
+                tx.onabort = () => {
+                    if (!settled) { settled = true; reject(tx.error || new Error('Workout data import was aborted')); }
+                };
+            });
+
+            // Remove legacy state copies only after the IDB transaction commits.
+            const legacyKeys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key?.startsWith(STORAGE_PREFIX) && !key.startsWith(STORAGE_PREFIX + 'backup_')) legacyKeys.push(key);
+            }
+            legacyKeys.forEach(key => localStorage.removeItem(key));
+            return;
+        }
+
+        // localStorage fallback: replace app state and roll back if quota or serialization fails.
+        const snapshot = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key?.startsWith(STORAGE_PREFIX) && !key.startsWith(STORAGE_PREFIX + 'backup_')) {
+                snapshot.push([key, localStorage.getItem(key)]);
+            }
+        }
+        try {
+            snapshot.forEach(([key]) => localStorage.removeItem(key));
+            entries.forEach(([key, value]) => {
+                localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value));
+            });
+        } catch (error) {
+            Object.keys(localStorage)
+                .filter(key => key.startsWith(STORAGE_PREFIX) && !key.startsWith(STORAGE_PREFIX + 'backup_'))
+                .forEach(key => localStorage.removeItem(key));
+            snapshot.forEach(([key, value]) => localStorage.setItem(key, value));
+            throw error;
         }
     },
 
     async clearAll() {
+        if (this.db) {
+            await new Promise((resolve, reject) => {
+                const tx = this.db.transaction(['state', 'backups'], 'readwrite');
+                tx.objectStore('state').clear();
+                tx.objectStore('backups').clear();
+                tx.oncomplete = resolve;
+                tx.onerror = () => reject(tx.error || new Error('Could not clear workout data'));
+                tx.onabort = () => reject(tx.error || new Error('Workout data reset was aborted'));
+            });
+        }
+
         const localKeys = [];
         for (let i = 0; i < localStorage.length; i++) {
             const key = localStorage.key(i);
             if (key && key.startsWith(STORAGE_PREFIX)) localKeys.push(key);
         }
         localKeys.forEach(key => localStorage.removeItem(key));
-        if (!this.db) return;
-        await new Promise((resolve, reject) => {
-            const tx = this.db.transaction(['state', 'backups'], 'readwrite');
-            tx.objectStore('state').clear();
-            tx.objectStore('backups').clear();
-            tx.oncomplete = resolve;
-            tx.onerror = () => reject(tx.error || new Error('Could not clear workout data'));
-            tx.onabort = () => reject(tx.error || new Error('Workout data reset was aborted'));
-        });
     }
 };
 
