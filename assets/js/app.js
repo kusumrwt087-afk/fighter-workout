@@ -589,16 +589,18 @@ function vibrate(pattern) {
 // ========================================
 // NEW FEATURE: Daily Reminder Notification
 // ========================================
-function setupDailyReminder() {
+function setupDailyReminder({ requestPermission = false } = {}) {
     if (!State.settings.dailyReminderEnabled) return;
-
-    // Request notification permission
-    if (Notification.permission === 'default') {
-        Notification.requestPermission().then(permission => {
-            if (permission === 'granted') scheduleReminder();
-        });
-    } else if (Notification.permission === 'granted') {
+    if (!('Notification' in window)) {
+        console.warn('[Reminder] Notifications are not supported in this browser.');
+        return;
+    }
+    if (Notification.permission === 'granted') {
         scheduleReminder();
+    } else if (Notification.permission === 'default' && requestPermission) {
+        Notification.requestPermission().then(permission => {
+            if (permission === 'granted' && State.settings.dailyReminderEnabled) scheduleReminder();
+        }).catch(error => console.warn('[Reminder] Permission request failed:', error));
     }
 }
 
@@ -626,7 +628,7 @@ function scheduleReminder() {
 }
 
 function showReminderNotification() {
-    if (Notification.permission !== 'granted') return;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
 
     const today = getISODate(new Date());
     const { week, dayIndex } = getCurrentWeekAndDay();
@@ -2379,11 +2381,21 @@ function renderSettingsView() {
 
     // Event listeners
     $('#settingStartDate')?.addEventListener('change', (e) => {
-        State.settings.startDate = e.target.value || null;
+        if (e.target.value && Number.isNaN(new Date(e.target.value + 'T00:00:00').getTime())) {
+            alert('Please select a valid start date.');
+            e.target.value = State.settings.startDate || '2027-01-01';
+            return;
+        }
+        State.settings.startDate = e.target.value || '2027-01-01';
         saveToStorage('settings', State.settings);
+        const current = getCurrentWeekAndDay();
+        State.currentWeek = current.week;
+        State.currentDayIndex = current.dayIndex;
+        initializePeriodization();
         renderDayTabs();
         updateCurrentDateDisplay();
-        renderTodayView();
+        updateProgressRing();
+        switchView('today');
     });
 
     $('#settingReadiness')?.addEventListener('change', (e) => {
@@ -2410,7 +2422,8 @@ function renderSettingsView() {
         State.settings.dailyReminderEnabled = e.target.checked;
         saveToStorage('settings', State.settings);
         $('#reminderTimeRow').style.display = e.target.checked ? '' : 'none';
-        if (e.target.checked) setupDailyReminder();
+        if (e.target.checked) setupDailyReminder({ requestPermission: true });
+        else if (window.reminderTimeout) clearTimeout(window.reminderTimeout);
     });
 
     $('#settingReminderTime')?.addEventListener('change', (e) => {
@@ -2540,23 +2553,52 @@ async function importProgress(e) {
     }
 }
 
-function resetAllData() {
-    if (!confirm('⚠️ This will DELETE ALL your progress permanently. Are you sure?')) return;
+async function resetAllData() {
+    if (!confirm('⚠️ This will DELETE ALL your workout progress. Are you sure?')) return;
     if (!confirm('Last chance! This cannot be undone. Continue?')) return;
-
-    localStorage.clear();
-    State.completedDays.clear();
-    State.completedExercises.clear();
-    State.exerciseLogs.clear();
-    State.sessionHistory = [];
-    State.settings = { reducedMotion: prefersReducedMotion(), soundEnabled: true, vibrationEnabled: true, wakeLockEnabled: true, startDate: null, theme: 'dark' };
-    saveToStorage('settings', State.settings);
-
-    alert('All data reset. Starting fresh.');
-    renderSettingsView();
-    renderTodayView();
-    updateProgressRing();
-    updateDayTabs();
+    try {
+        stopTimer();
+        await StorageManager.clearAll();
+        if (window.reminderTimeout) clearTimeout(window.reminderTimeout);
+        State.completedDays = new Set();
+        State.completedExercises = new Set();
+        State.exerciseLogs = new Map();
+        State.sessionHistory = [];
+        State.bodyweightLogs = new Map();
+        State.painLogs = new Map();
+        State.readinessLogs = new Map();
+        State.periodization = {
+            currentBlock: 1, currentWeekInBlock: 1, blockHistory: [],
+            autoDeloadEnabled: true, progressionMode: 'auto'
+        };
+        State.adherence = {
+            weeklyTargetSessions: 4, minEffectiveDose: true, streakType: 'weekly',
+            currentWeekSessions: 0, weekStartDate: null, rescueWorkoutsCompleted: 0
+        };
+        State.settings = {
+            reducedMotion: prefersReducedMotion(),
+            soundEnabled: true, vibrationEnabled: true, wakeLockEnabled: true,
+            startDate: '2027-01-01', theme: 'dark',
+            dailyReminderEnabled: false, dailyReminderTime: '07:00',
+            showReadinessCheckin: true, bodyweightUnit: 'kg',
+            autoDeloadEnabled: true, weeklyTargetSessions: 4, showBlockProgress: true
+        };
+        State.deviceId = generateId('device');
+        State.workoutMode = {
+            active: false, exerciseQueue: [], currentIndex: 0, currentSet: 1,
+            targetSets: 0, restTimer: null, wakeLock: null
+        };
+        State.currentView = 'today';
+        const current = getCurrentWeekAndDay();
+        State.currentWeek = current.week;
+        State.currentDayIndex = current.dayIndex;
+        initializePeriodization();
+        alert('All workout data has been reset.');
+        location.reload();
+    } catch (error) {
+        console.error('[Reset] Could not clear workout data:', error);
+        alert('Reset failed. Please retry; data may not have been fully cleared.');
+    }
 }
 
 // ========================================
@@ -3688,51 +3730,29 @@ function advanceBlock(action) {
 // ADHERENCE SYSTEM
 // ========================================
 function checkWeeklyConsistency() {
-    const startDate = State.settings.startDate || '2027-01-01';
-    const today = getISODate(new Date());
-    const weekStartDate = State.adherence.weekStartDate || addDays(startDate, (State.currentWeek - 1) * 7);
-
-    // Check if we're in a new week
-    const daysSinceWeekStart = daysBetween(weekStartDate, today);
-    if (daysSinceWeekStart >= 7) {
-        // New week - reset counter
-        State.adherence.currentWeekSessions = 0;
-        State.adherence.weekStartDate = addDays(weekStartDate, 7);
-        saveToStorage('adherence', State.adherence);
-    }
-
-    // Count completed sessions this week
+    State.adherence.weekStartDate = getDayDate(State.currentWeek, 0);
     let sessions = 0;
     for (let i = 0; i < 7; i++) {
-        const dayKey = `w${State.currentWeek}_d${i}`;
-        if (State.completedDays.has(dayKey)) sessions++;
+        if (State.completedDays.has(getDayKey(State.currentWeek, i))) sessions++;
     }
     State.adherence.currentWeekSessions = sessions;
     saveToStorage('adherence', State.adherence);
-
-    return {
-        completed: sessions,
-        target: State.adherence.weeklyTargetSessions,
-        percentage: Math.round((sessions / State.adherence.weeklyTargetSessions) * 100)
-    };
+    const target = Math.max(1, Number(State.adherence.weeklyTargetSessions) || 1);
+    return { completed: sessions, target, percentage: Math.min(100, Math.round((sessions / target) * 100)) };
 }
 
 function logRestDay(reason) {
-    const today = getISODate(new Date());
+    if (!['planned', 'low_readiness', 'other'].includes(reason)) return;
     const { week, dayIndex } = getCurrentWeekAndDay();
-    const dayKey = `w${week}_d${dayIndex}`;
-
-    // Mark as completed with rest reason
-    State.completedDays.add(dayKey + '_rest_' + reason);
+    const dayKey = getDayKey(week, dayIndex);
+    State.completedDays.add(dayKey);
     saveToStorage('completedDays', [...State.completedDays]);
-
-    // Count toward weekly consistency if planned
     if (reason === 'planned' || reason === 'low_readiness') {
-        State.adherence.currentWeekSessions++;
+        State.adherence.currentWeekSessions = Number(State.adherence.currentWeekSessions || 0) + 1;
         saveToStorage('adherence', State.adherence);
     }
-
     updateDayTabs();
+    updateProgressRing();
     renderMainContent();
 }
 
