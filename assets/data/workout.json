@@ -57,17 +57,17 @@
           "exercises": [
             {
               "id": "w1",
-              "name": "Jump Rope / High Knees",
+              "name": "Jumping Jacks",
               "sets": "3 min continuous",
               "reps": null,
               "durationSeconds": 180,
               "restSeconds": 0,
               "muscleGroup": "Full Body / Cardio",
-              "description": "Light jump rope or high knees in place. Build rhythm, elevate heart rate gradually.",
-              "notes": "Land softly on balls of feet. Keep elbows close, wrists do the work.",
-              "easier": "March in place with high knees",
-              "harder": "Double-unders or faster pace",
-              "youtubeSearch": "jump rope warmup beginners"
+              "description": "Jumping jacks in place. Feet out + arms up, feet in + arms down. Steady rhythm, land softly.",
+              "notes": "No rope needed. Just bodyweight. Keep knees soft, arms controlled.",
+              "easier": "Step jacks (step side to side instead of jump)",
+              "harder": "Faster pace or add a small jump at the top",
+              "youtubeSearch": "jumping jacks proper form"
             },
             {
               "id": "w2",

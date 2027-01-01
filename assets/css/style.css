@@ -636,22 +636,42 @@ strong { color: var(--fg-primary); }
 .exercise-info { flex: 1; min-width: 0; }
 
 .exercise-name {
-    font-size: 1rem;
-    font-weight: 600;
-    color: var(--fg-primary);
-    margin-bottom: var(--space-xs);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+   font-size: 1rem;
+   font-weight: 600;
+   color: var(--fg-primary);
+   margin-bottom: var(--space-xs);
+   display: -webkit-box;
+   -webkit-line-clamp: 2;
+   -webkit-box-orient: vertical;
+   overflow: hidden;
 }
 
 .exercise-meta-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    flex-wrap: wrap;
-    font-size: 0.75rem;
-    color: var(--fg-secondary);
+   display: flex;
+   align-items: center;
+   gap: var(--space-sm);
+   flex-wrap: wrap;
+   font-size: 0.75rem;
+   color: var(--fg-secondary);
+   margin-top: 2px;
+}
+
+.exercise-sets-reps,
+.exercise-muscle {
+   white-space: nowrap;
+   flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+   .exercise-meta-row {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+   }
+   .exercise-sets-reps,
+   .exercise-muscle {
+      white-space: normal;
+   }
 }
 
 .exercise-sets-reps {
@@ -665,13 +685,44 @@ strong { color: var(--fg-primary); }
 }
 
 .exercise-muscle {
-    font-size: 0.65rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--fg-muted);
-    background: var(--bg-tertiary);
-    padding: 2px var(--space-sm);
-    border-radius: var(--radius-sm);
+   font-size: 0.65rem;
+   text-transform: uppercase;
+   letter-spacing: 0.05em;
+   color: var(--fg-muted);
+   background: var(--bg-tertiary);
+   padding: 2px var(--space-sm);
+   border-radius: var(--radius-sm);
+}
+
+@media (max-width: 480px) {
+   .exercise-card-header {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--space-sm);
+   }
+   .exercise-main {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--space-xs);
+   }
+   .exercise-number {
+      width: auto;
+      text-align: left;
+   }
+   .exercise-actions {
+      width: 100%;
+      justify-content: space-between;
+   }
+   .btn-icon {
+      width: 40px;
+      height: 40px;
+      min-width: 40px;
+   }
+   .exercise-rest-btn {
+      flex: 1;
+      font-size: 0.75rem;
+      padding: 6px 8px;
+   }
 }
 
 .exercise-actions {
@@ -1157,8 +1208,8 @@ strong { color: var(--fg-primary); }
     background: var(--bg-card); border: 1px solid var(--border-primary); border-radius: var(--radius-xl);
     padding: var(--space-xl); margin-bottom: var(--space-lg);
 }
-.workout-exercise-name { font-size: clamp(1.25rem, 5vw, 1.75rem); font-weight: 700; margin-bottom: var(--space-xs); }
-.workout-exercise-sets { font-family: var(--font-mono); font-size: 1.1rem; color: var(--fg-secondary); margin-bottom: var(--space-xl); }
+.workout-exercise-name { font-size: clamp(1.25rem, 5vw, 1.75rem); font-weight: 700; margin-bottom: var(--space-xs); overflow-wrap: break-word; }
+.workout-exercise-sets { font-family: var(--font-mono); font-size: 1.1rem; color: var(--fg-secondary); margin-bottom: var(--space-xl); overflow-wrap: break-word; }
 
 /* Set Counter */
 .set-counter { display: flex; align-items: center; justify-content: center; gap: var(--space-lg); margin-bottom: var(--space-xl); }
