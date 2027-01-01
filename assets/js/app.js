@@ -2651,7 +2651,7 @@ function openTimerModal(seconds, label, type = 'rest', config = {}, onComplete) 
             return;
         }
         startTimer({
-            duration,
+            duration: State.timer.targetDuration / 1000,
             type,
             config,
             onComplete: () => {
@@ -3806,6 +3806,64 @@ function getRescueWorkout(type = 'full') {
     return workouts[type] || workouts.full;
 }
 
+function showRescueWorkoutModal(type = 'full') {
+    let modal = $('#rescueWorkoutModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.className = 'modal-overlay';
+        modal.id = 'rescueWorkoutModal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'rescueWorkoutTitle');
+        modal.innerHTML = `
+            <div class="modal modal-lg">
+                <div class="modal-header">
+                    <h2 id="rescueWorkoutTitle">Alternative Session</h2>
+                    <button class="modal-close" id="closeRescueWorkout" aria-label="Close">&times;</button>
+                </div>
+                <div class="modal-body" id="rescueWorkoutContent"></div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+        modal.addEventListener('click', event => {
+            if (event.target === modal) modal.hidden = true;
+        });
+        $('#closeRescueWorkout')?.addEventListener('click', () => { modal.hidden = true; });
+    }
+
+    const workout = getRescueWorkout(type);
+    const content = $('#rescueWorkoutContent');
+    const options = [
+        ['full', 'Full body'], ['upper', 'Upper body'],
+        ['lower', 'Lower body'], ['core', 'Core & mobility']
+    ];
+    content.innerHTML = `
+        <p class="backup-info">Choose one option as an alternative to the planned session, not an extra session to add on top.</p>
+        <div class="backup-btns" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-sm);margin:var(--space-md) 0;">
+            ${options.map(([key, label]) => `<button type="button" class="btn ${key === type ? 'btn-primary' : 'btn-secondary'}" data-rescue-type="${key}">${label}</button>`).join('')}
+        </div>
+        <section>
+            <h3>${workout.name}</h3>
+            ${workout.sections.map(section => `
+                <div class="section">
+                    <h4 class="section-title">${section.icon} ${section.name}</h4>
+                    ${section.exercises.map(exercise => `
+                        <article class="history-exercise" style="padding:var(--space-sm) 0;border-bottom:1px solid var(--border-primary);">
+                            <strong>${exercise.name}</strong>
+                            <div class="exercise-meta-row">${exercise.sets} • Rest: ${exercise.restSeconds} sec</div>
+                            <div class="detail-description">${exercise.description}</div>
+                        </article>
+                    `).join('')}
+                </div>
+            `).join('')}
+        </section>
+    `;
+    $('[data-rescue-type]', content).forEach(button => {
+        button.addEventListener('click', () => showRescueWorkoutModal(button.dataset.rescueType));
+    });
+    modal.hidden = false;
+}
+
 // ========================================
 // ERROR BOUNDARY & FALLBACK UI
 // ========================================
@@ -3839,18 +3897,16 @@ function showErrorFallback(error) {
     });
 
     $('#clearDataBtn')?.addEventListener('click', async () => {
-        if (confirm('This will clear ALL local data and restart fresh. Are you sure?')) {
-            localStorage.clear();
-            if (StorageManager.db) {
-                // Clear IndexedDB
-                const db = StorageManager.db;
-                const tx = db.transaction(['state', 'backups'], 'readwrite');
-                tx.objectStore('state').clear();
-                tx.objectStore('backups').clear();
-            }
+        if (!confirm('This will clear all Fighter Workout data. Are you sure?')) return;
+        try {
+            await StorageManager.clearAll();
             location.reload();
+        } catch (resetError) {
+            console.error('[Reset] Recovery reset failed:', resetError);
+            alert('Could not clear app data. Please retry.');
         }
     });
+}    });
 }
 
 // ========================================
