@@ -180,6 +180,72 @@
             </div>
         </div>
 
+        <!-- Daily Readiness Check-in Modal -->
+        <div class="modal-overlay" id="readinessModal" role="dialog" aria-modal="true" aria-labelledby="readinessTitle" hidden>
+            <div class="modal modal-lg">
+                <div class="modal-header">
+                    <h2 id="readinessTitle">🌅 Daily Readiness Check-in</h2>
+                    <button class="modal-close" id="closeReadiness" aria-label="Close readiness check-in">&times;</button>
+                </div>
+                <div class="readiness-content" id="readinessContent"></div>
+            </div>
+        </div>
+
+        <!-- Bodyweight Log Modal -->
+        <div class="modal-overlay" id="bodyweightModal" role="dialog" aria-modal="true" aria-labelledby="bodyweightTitle" hidden>
+            <div class="modal modal-lg">
+                <div class="modal-header">
+                    <h2 id="bodyweightTitle">⚖️ Bodyweight Log</h2>
+                    <button class="modal-close" id="closeBodyweight" aria-label="Close bodyweight log">&times;</button>
+                </div>
+                <div class="bodyweight-content" id="bodyweightContent"></div>
+            </div>
+        </div>
+
+        <!-- Pain/Injury Log Modal -->
+        <div class="modal-overlay" id="painLogModal" role="dialog" aria-modal="true" aria-labelledby="painLogTitle" hidden>
+            <div class="modal modal-lg">
+                <div class="modal-header">
+                    <h2 id="painLogTitle">🩹 Pain & Injury Log</h2>
+                    <button class="modal-close" id="closePainLog" aria-label="Close pain log">&times;</button>
+                </div>
+                <div class="painlog-content" id="painLogContent"></div>
+            </div>
+        </div>
+
+        <!-- Weekly Summary Modal -->
+        <div class="modal-overlay" id="weeklySummaryModal" role="dialog" aria-modal="true" aria-labelledby="weeklySummaryTitle" hidden>
+            <div class="modal modal-lg">
+                <div class="modal-header">
+                    <h2 id="weeklySummaryTitle">📊 Weekly Summary</h2>
+                    <button class="modal-close" id="closeWeeklySummary" aria-label="Close weekly summary">&times;</button>
+                </div>
+                <div class="weekly-summary-content" id="weeklySummaryContent"></div>
+            </div>
+        </div>
+
+        <!-- Exercise Substitutions Modal -->
+        <div class="modal-overlay" id="substitutionsModal" role="dialog" aria-modal="true" aria-labelledby="substitutionsTitle" hidden>
+            <div class="modal modal-lg">
+                <div class="modal-header">
+                    <h2 id="substitutionsTitle">🔄 Exercise Substitutions (Knee-Safe)</h2>
+                    <button class="modal-close" id="closeSubstitutions" aria-label="Close substitutions">&times;</button>
+                </div>
+                <div class="substitutions-content" id="substitutionsContent"></div>
+            </div>
+        </div>
+
+        <!-- Program Completion Celebration Modal -->
+        <div class="modal-overlay" id="completionModal" role="dialog" aria-modal="true" aria-labelledby="completionTitle" hidden>
+            <div class="modal celebration-modal">
+                <div class="celebration-icon" aria-hidden="true">🏆</div>
+                <h2 id="completionTitle">Program Complete!</h2>
+                <p class="celebration-message" id="completionMessage"></p>
+                <div class="celebration-stats" id="completionStats"></div>
+                <button class="btn btn-primary btn-lg" id="completionClose" aria-label="Continue">Continue</button>
+            </div>
+        </div>
+
         <!-- Wake Lock Indicator -->
         <div class="wake-lock-indicator" id="wakeLockIndicator" hidden aria-live="polite">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l22 22"></path><path d="M12 7v10"></path><path d="M7 12h10"></path></svg>

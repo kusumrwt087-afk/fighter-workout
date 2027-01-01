@@ -18,6 +18,13 @@ const State = {
     exerciseLogs: new Map(),       // "week_day_exerciseId" -> [{reps, weight, rpe, timestamp, setNum}]
     sessionHistory: [],            // [{week, day, date, duration, exercises: [...]}]
 
+    // New: Bodyweight tracking
+    bodyweightLogs: new Map(),     // date (ISO) -> {weight, timestamp, unit}
+    // New: Pain/Injury tracking
+    painLogs: new Map(),           // date (ISO) -> [{joint, severity, notes, timestamp}]
+    // New: Daily Readiness Check-in
+    readinessLogs: new Map(),      // date (ISO) -> {sleepHours, sleepQuality, soreness, energy, mood, timestamp}
+
     // Workout mode state
     workoutMode: {
         active: false,
@@ -50,8 +57,13 @@ const State = {
         soundEnabled: true,
         vibrationEnabled: true,
         wakeLockEnabled: true,
-        startDate: null, // ISO date string
-        theme: 'dark'
+        startDate: '2027-01-01', // Default to today
+        theme: 'dark',
+        // New features
+        dailyReminderEnabled: false,
+        dailyReminderTime: '07:00',
+        showReadinessCheckin: true,
+        bodyweightUnit: 'kg' // 'kg' or 'lbs'
     },
 
     // UI State
@@ -112,6 +124,71 @@ function daysBetween(startStr, endStr) {
     return Math.floor((end - start) / (1000 * 60 * 60 * 24));
 }
 
+// ========================================
+// NEW FEATURE: Bodyweight Tracking Helpers
+// ========================================
+function saveBodyweightLog(date, weight, unit = 'kg') {
+    const log = { weight: parseFloat(weight), unit, timestamp: Date.now() };
+    State.bodyweightLogs.set(date, log);
+    saveToStorage('bodyweightLogs', Object.fromEntries(State.bodyweightLogs));
+}
+
+function getBodyweightLog(date) {
+    return State.bodyweightLogs.get(date) || null;
+}
+
+function getBodyweightHistory() {
+    const result = [];
+    for (const [date, log] of State.bodyweightLogs.entries()) {
+        result.push({ date, ...log });
+    }
+    return result.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// ========================================
+// NEW FEATURE: Pain/Injury Tracking Helpers
+// ========================================
+function savePainLog(date, joint, severity, notes = '') {
+    const log = { joint, severity: parseInt(severity), notes, timestamp: Date.now() };
+    const existing = State.painLogs.get(date) || [];
+    existing.push(log);
+    State.painLogs.set(date, existing);
+    saveToStorage('painLogs', Object.fromEntries(State.painLogs));
+}
+
+function getPainLogs(date) {
+    return State.painLogs.get(date) || [];
+}
+
+function getPainHistory() {
+    const result = [];
+    for (const [date, logs] of State.painLogs.entries()) {
+        logs.forEach(log => result.push({ date, ...log }));
+    }
+    return result.sort((a, b) => b.timestamp - a.timestamp);
+}
+
+// ========================================
+// NEW FEATURE: Daily Readiness Check-in Helpers
+// ========================================
+function saveReadinessLog(date, data) {
+    const log = { ...data, timestamp: Date.now() };
+    State.readinessLogs.set(date, log);
+    saveToStorage('readinessLogs', Object.fromEntries(State.readinessLogs));
+}
+
+function getReadinessLog(date) {
+    return State.readinessLogs.get(date) || null;
+}
+
+function getReadinessHistory() {
+    const result = [];
+    for (const [date, log] of State.readinessLogs.entries()) {
+        result.push({ date, ...log });
+    }
+    return result.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 function generateId(prefix = 'id') {
     return `${prefix}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 }
@@ -155,6 +232,61 @@ function playSound(frequency = 880, duration = 0.5, type = 'sine') {
 function vibrate(pattern) {
     if (!State.settings.vibrationEnabled || !navigator.vibrate) return;
     navigator.vibrate(pattern);
+}
+
+// ========================================
+// NEW FEATURE: Daily Reminder Notification
+// ========================================
+function setupDailyReminder() {
+    if (!State.settings.dailyReminderEnabled) return;
+
+    // Request notification permission
+    if (Notification.permission === 'default') {
+        Notification.requestPermission().then(permission => {
+            if (permission === 'granted') scheduleReminder();
+        });
+    } else if (Notification.permission === 'granted') {
+        scheduleReminder();
+    }
+}
+
+function scheduleReminder() {
+    // Clear any existing reminder
+    if (window.reminderTimeout) clearTimeout(window.reminderTimeout);
+
+    const [hours, minutes] = (State.settings.dailyReminderTime || '07:00').split(':').map(Number);
+    const now = new Date();
+    const reminderTime = new Date();
+    reminderTime.setHours(hours, minutes, 0, 0);
+
+    // If time already passed today, schedule for tomorrow
+    if (reminderTime <= now) {
+        reminderTime.setDate(reminderTime.getDate() + 1);
+    }
+
+    const delay = reminderTime.getTime() - now.getTime();
+
+    window.reminderTimeout = setTimeout(() => {
+        showReminderNotification();
+        // Schedule next day
+        scheduleReminder();
+    }, delay);
+}
+
+function showReminderNotification() {
+    if (Notification.permission !== 'granted') return;
+
+    const today = getISODate(new Date());
+    const { week, dayIndex } = getCurrentWeekAndDay();
+    const dayData = State.program.schedule[dayIndex];
+    const dayName = dayData ? dayData.focus : 'Rest Day';
+
+    new Notification('🥊 Fighter Workout', {
+        body: `Time to train! Week ${week} • ${dayName}`,
+        icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">🥊</text></svg>',
+        tag: 'workout-reminder',
+        requireInteraction: true
+    });
 }
 
 async function requestWakeLock() {
@@ -535,6 +667,15 @@ function renderTodayView() {
 
     // Rest day handling
     if (day.isRestDay) {
+        const activeRecovery = [
+            { name: '🚶 Light Walk / Easy Bike', desc: '20-30 min at conversational pace. Promotes blood flow without fatigue.', icon: '🚶' },
+            { name: '🧘 Mobility Flow / Yoga', desc: '15-20 min gentle stretching. Focus on hips, thoracic spine, shoulders.', icon: '🧘' },
+            { name: '🏊 Swimming / Pool Walking', desc: 'Zero-impact, great for knee recovery. Water pressure helps circulation.', icon: '🏊' },
+            { name: '💤 Extra Sleep / Nap', desc: 'Growth hormone peaks during deep sleep. 8-9 hrs + optional 20 min nap.', icon: '💤' },
+            { name: '📝 Technique Study', desc: 'Watch fight footage, review form videos, shadow box (no intensity).', icon: '📝' },
+            { name: '🍽️ Meal Prep / Hydration Focus', desc: 'Hit protein target (1.6-2g/kg), 3L+ water, prep meals for training days.', icon: '🍽️' }
+        ];
+
         main.innerHTML = `
             <header class="day-header">
                 <div class="day-title-group">
@@ -543,6 +684,7 @@ function renderTodayView() {
                     <p class="day-focus">Recovery day — no training scheduled</p>
                 </div>
             </header>
+
             <div class="section">
                 <div class="exercise-card" style="background: linear-gradient(135deg, rgba(34,197,94,0.1) 0%, var(--bg-card) 100%); border-color: var(--accent-success);">
                     <div class="exercise-card-header" style="cursor: default; padding: var(--space-xl); text-align: center;">
@@ -555,11 +697,94 @@ function renderTodayView() {
                     </div>
                 </div>
             </div>
+
+            <div class="section">
+                <header class="section-header">
+                    <h3 class="section-title"><span class="section-icon" aria-hidden="true">🌿</span>Active Recovery Ideas</h3>
+                    <span class="exercise-count">Pick 1-2 • Low intensity only</span>
+                </header>
+                <div class="exercise-list">
+                    ${activeRecovery.map((ar, idx) => `
+                        <article class="exercise-card" style="cursor: default;">
+                            <header class="exercise-card-header" style="padding: var(--space-md) var(--space-lg);">
+                                <div class="exercise-main">
+                                    <span class="exercise-number">${idx + 1}.</span>
+                                    <div class="exercise-info">
+                                        <h4 class="exercise-name">${ar.name}</h4>
+                                        <div class="exercise-meta-row"><span class="exercise-muscle">Recovery</span></div>
+                                    </div>
+                                </div>
+                                <div class="exercise-actions">
+                                    <span style="color: var(--fg-muted); font-size: 0.75rem;">Optional</span>
+                                </div>
+                            </header>
+                            <div class="exercise-detail-panel" style="display: block; padding: 0 var(--space-lg) var(--space-lg); border-top: none; background: transparent;">
+                                <div class="detail-description">${ar.desc}</div>
+                            </div>
+                        </article>
+                    `).join('')}
+                </div>
+            </div>
+
             ${!dayCompleted ? `<button class="btn btn-success btn-lg btn-full" id="completeRestDay" style="margin-top: var(--space-lg);">✅ Mark Rest Day Complete</button>` : ''}
+
+            <div class="quick-actions" style="display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-top: var(--space-xl); padding-top: var(--space-lg); border-top: 1px solid var(--border-primary);">
+                <button class="btn btn-secondary" id="quickBodyweight" style="flex: 1; min-width: 140px;">⚖️ Log Weight</button>
+                <button class="btn btn-secondary" id="quickPainLog" style="flex: 1; min-width: 140px;">🩹 Pain Log</button>
+                <button class="btn btn-secondary" id="quickWeeklySummary" style="flex: 1; min-width: 140px;">📊 Week Summary</button>
+            </div>
         `;
         const btn = $('#completeRestDay');
         if (btn) btn.addEventListener('click', () => markDayComplete(day));
+
+        // Quick action buttons for rest day
+        $('#quickBodyweight')?.addEventListener('click', openBodyweightModal);
+        $('#quickPainLog')?.addEventListener('click', openPainLogModal);
+        $('#quickWeeklySummary')?.addEventListener('click', () => showWeeklySummary(State.currentWeek));
         return;
+    }
+
+    // Get today's readiness if available
+    const today = getISODate(new Date());
+    const readiness = getReadinessLog(today);
+    let readinessHtml = '';
+    if (readiness) {
+        const total = readiness.sleepQuality + (11 - readiness.soreness) + readiness.energy + readiness.mood;
+        const avg = Math.round(total / 4 * 10) / 10;
+        let readinessColor = 'var(--accent-success)';
+        let readinessLabel = 'Primed';
+        if (avg < 4) { readinessColor = 'var(--accent-primary)'; readinessLabel = 'Low'; }
+        else if (avg < 6) { readinessColor = 'var(--accent-warning)'; readinessLabel = 'Moderate'; }
+        else if (avg < 8) { readinessColor = 'var(--accent-info)'; readinessLabel = 'Good'; }
+
+        readinessHtml = `
+            <div class="readiness-indicator" style="margin-top: var(--space-md); padding: var(--space-md); background: ${readinessColor}20; border: 1px solid ${readinessColor}60; border-radius: var(--radius-md); display: flex; align-items: center; gap: var(--space-md); flex-wrap: wrap;">
+                <div style="display: flex; align-items: center; gap: var(--space-sm);">
+                    <span style="font-size: 1.5rem;">${avg >= 8 ? '🔥' : avg >= 6 ? '✅' : avg >= 4 ? '⚠️' : '🛑'}</span>
+                    <div>
+                        <div style="font-weight: 700; color: ${readinessColor}; font-family: var(--font-mono);">${avg}/10</div>
+                        <div style="font-size: 0.7rem; color: var(--fg-muted); text-transform: uppercase;">${readinessLabel} Readiness</div>
+                    </div>
+                </div>
+                <div style="display: flex; gap: var(--space-lg); font-size: 0.7rem; color: var(--fg-secondary); flex-wrap: wrap;">
+                    <span>😴 Sleep: ${readiness.sleepQuality}/10</span>
+                    <span>💪 Soreness: ${readiness.soreness}/10</span>
+                    <span>⚡ Energy: ${readiness.energy}/10</span>
+                    <span>😊 Mood: ${readiness.mood}/10</span>
+                </div>
+                ${avg < 6 ? `<div style="margin-left: auto; color: var(--accent-warning); font-size: 0.75rem;">Consider reducing volume or focusing on technique today.</div>` : ''}
+            </div>
+        `;
+    } else if (State.settings.showReadinessCheckin) {
+        readinessHtml = `
+            <div class="readiness-indicator" style="margin-top: var(--space-md); padding: var(--space-md); background: var(--bg-tertiary); border: 1px solid var(--border-primary); border-radius: var(--radius-md); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-sm);">
+                <div style="display: flex; align-items: center; gap: var(--space-sm); color: var(--fg-secondary);">
+                    <span>📋</span>
+                    <span>No readiness check-in today</span>
+                </div>
+                <button class="btn btn-secondary btn-sm" id="quickReadiness" style="padding: var(--space-xs) var(--space-md);">Log Now</button>
+            </div>
+        `;
     }
 
     main.innerHTML = `
@@ -574,6 +799,7 @@ function renderTodayView() {
                 <div class="meta-item"><span>✅</span><strong>${completedExercises}/${totalExercises}</strong> exercises</div>
                 ${dayCompleted ? '<span class="day-complete-badge">✅ Day Complete</span>' : ''}
             </div>
+            ${readinessHtml}
         </header>
 
         ${day.sections.map(section => renderSection(section)).join('')}
@@ -583,11 +809,26 @@ function renderTodayView() {
                 ✅ Mark Day Complete
             </button>
         ` : ''}
+
+        <!-- Quick Action Buttons -->
+        <div class="quick-actions" style="display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-top: var(--space-xl); padding-top: var(--space-lg); border-top: 1px solid var(--border-primary);">
+            <button class="btn btn-secondary" id="quickBodyweight" style="flex: 1; min-width: 140px;">⚖️ Log Weight</button>
+            <button class="btn btn-secondary" id="quickPainLog" style="flex: 1; min-width: 140px;">🩹 Pain Log</button>
+            <button class="btn btn-secondary" id="quickSubstitutions" style="flex: 1; min-width: 140px;">🔄 Substitutions</button>
+            <button class="btn btn-secondary" id="quickWeeklySummary" style="flex: 1; min-width: 140px;">📊 Week Summary</button>
+        </div>
     `;
 
     attachExerciseListeners(day);
     const completeBtn = $('#completeDayBtn');
     if (completeBtn) completeBtn.addEventListener('click', () => markDayComplete(day));
+
+    // Quick action buttons
+    $('#quickReadiness')?.addEventListener('click', showReadinessCheckin);
+    $('#quickBodyweight')?.addEventListener('click', openBodyweightModal);
+    $('#quickPainLog')?.addEventListener('click', openPainLogModal);
+    $('#quickSubstitutions')?.addEventListener('click', openSubstitutionsModal);
+    $('#quickWeeklySummary')?.addEventListener('click', () => showWeeklySummary(State.currentWeek));
 
     // Auto-celebrate if all exercises done
     if (completedExercises === totalExercises && totalExercises > 0 && !dayCompleted) {
@@ -1522,8 +1763,15 @@ function renderSettingsView() {
                             <span class="setting-desc">When did/will you start Week 1?</span>
                         </div>
                         <div class="select-wrap">
-                            <input type="date" id="settingStartDate" class="btn btn-secondary" style="padding: var(--space-sm) var(--space-md); font-family: var(--font-mono);" value="${State.settings.startDate || ''}">
+                            <input type="date" id="settingStartDate" class="btn btn-secondary" style="padding: var(--space-sm) var(--space-md); font-family: var(--font-mono);" value="${State.settings.startDate || '2027-01-01'}">
                         </div>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-title">Daily Readiness Check-in</span>
+                            <span class="setting-desc">Ask how you're feeling each morning</span>
+                        </div>
+                        <label class="toggle"><input type="checkbox" id="settingReadiness" ${State.settings.showReadinessCheckin ? 'checked' : ''}><span class="toggle-slider"></span></label>
                     </div>
                 </div>
 
@@ -1550,16 +1798,56 @@ function renderSettingsView() {
                         </div>
                         <label class="toggle"><input type="checkbox" id="settingWakeLock" ${State.settings.wakeLockEnabled ? 'checked' : ''}><span class="toggle-slider"></span></label>
                     </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-title">Daily Reminder</span>
+                            <span class="setting-desc">Get notified at workout time</span>
+                        </div>
+                        <label class="toggle"><input type="checkbox" id="settingReminder" ${State.settings.dailyReminderEnabled ? 'checked' : ''}><span class="toggle-slider"></span></label>
+                    </div>
+                    <div class="setting-row" id="reminderTimeRow" style="${State.settings.dailyReminderEnabled ? '' : 'display:none;'}">
+                        <div class="setting-label">
+                            <span class="setting-title">Reminder Time</span>
+                            <span class="setting-desc">When to notify you</span>
+                        </div>
+                        <input type="time" id="settingReminderTime" class="btn btn-secondary" style="padding: var(--space-sm) var(--space-md); font-family: var(--font-mono);" value="${State.settings.dailyReminderTime || '07:00'}">
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <h3>Tracking</h3>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-title">Bodyweight Unit</span>
+                            <span class="setting-desc">kg or lbs</span>
+                        </div>
+                        <div class="select-wrap">
+                            <select id="settingBodyweightUnit" class="btn btn-secondary" style="padding: var(--space-sm) var(--space-md); font-family: var(--font-mono);">
+                                <option value="kg" ${State.settings.bodyweightUnit === 'kg' ? 'selected' : ''}>Kilograms (kg)</option>
+                                <option value="lbs" ${State.settings.bodyweightUnit === 'lbs' ? 'selected' : ''}>Pounds (lbs)</option>
+                            </select>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="settings-section">
                     <h3>Data</h3>
-                    <div class="backup-btns">
+                    <div class="backup-btns" style="display: flex; flex-direction: column; gap: var(--space-sm);">
                         <button class="btn btn-primary" id="btnExport">📤 Export Progress (JSON)</button>
                         <button class="btn btn-secondary" id="btnImport">📥 Import Progress</button>
                         <button class="btn btn-danger" id="btnResetAll">🗑️ Reset All Data</button>
                     </div>
                     <div class="backup-info" id="storageInfo"></div>
+                </div>
+
+                <div class="settings-section">
+                    <h3>Quick Actions</h3>
+                    <div class="backup-btns" style="display: flex; flex-direction: column; gap: var(--space-sm);">
+                        <button class="btn btn-secondary" id="btnBodyweight">⚖️ Bodyweight Log</button>
+                        <button class="btn btn-secondary" id="btnPainLog">🩹 Pain & Injury Log</button>
+                        <button class="btn btn-secondary" id="btnSubstitutions">🔄 Exercise Substitutions</button>
+                        <button class="btn btn-secondary" id="btnWeeklySummary">📊 Weekly Summary</button>
+                    </div>
                 </div>
 
                 <div class="settings-section">
@@ -1581,6 +1869,11 @@ function renderSettingsView() {
         renderTodayView();
     });
 
+    $('#settingReadiness')?.addEventListener('change', (e) => {
+        State.settings.showReadinessCheckin = e.target.checked;
+        saveToStorage('settings', State.settings);
+    });
+
     $('#settingSound')?.addEventListener('change', (e) => {
         State.settings.soundEnabled = e.target.checked;
         saveToStorage('settings', State.settings);
@@ -1596,9 +1889,32 @@ function renderSettingsView() {
         saveToStorage('settings', State.settings);
     });
 
+    $('#settingReminder')?.addEventListener('change', (e) => {
+        State.settings.dailyReminderEnabled = e.target.checked;
+        saveToStorage('settings', State.settings);
+        $('#reminderTimeRow').style.display = e.target.checked ? '' : 'none';
+        if (e.target.checked) setupDailyReminder();
+    });
+
+    $('#settingReminderTime')?.addEventListener('change', (e) => {
+        State.settings.dailyReminderTime = e.target.value;
+        saveToStorage('settings', State.settings);
+        if (State.settings.dailyReminderEnabled) setupDailyReminder();
+    });
+
+    $('#settingBodyweightUnit')?.addEventListener('change', (e) => {
+        State.settings.bodyweightUnit = e.target.value;
+        saveToStorage('settings', State.settings);
+    });
+
     $('#btnExport')?.addEventListener('click', exportProgress);
     $('#btnImport')?.addEventListener('click', () => $('#importFile')?.click());
     $('#btnResetAll')?.addEventListener('click', resetAllData);
+
+    $('#btnBodyweight')?.addEventListener('click', openBodyweightModal);
+    $('#btnPainLog')?.addEventListener('click', openPainLogModal);
+    $('#btnSubstitutions')?.addEventListener('click', openSubstitutionsModal);
+    $('#btnWeeklySummary')?.addEventListener('click', () => showWeeklySummary(State.currentWeek));
 
     // Hidden file input for import
     if (!$('#importFile')) {
@@ -1849,6 +2165,702 @@ function closeAllModals() {
 }
 
 // ========================================
+// NEW FEATURE: Daily Readiness Check-in
+// ========================================
+function showReadinessCheckin() {
+    const modal = $('#readinessModal');
+    if (!modal) return;
+
+    const today = getISODate(new Date());
+    const existing = getReadinessLog(today);
+
+    $('#readinessContent').innerHTML = `
+        <form id="readinessForm" style="display: flex; flex-direction: column; gap: var(--space-lg);">
+            <p style="color: var(--fg-secondary); font-size: 0.9rem;">How are you feeling today? This helps adjust training intensity.</p>
+            
+            <div class="form-group">
+                <label>Sleep Duration</label>
+                <div style="display: flex; gap: var(--space-sm);">
+                    <input type="number" id="rdSleepHours" name="sleepHours" min="0" max="12" step="0.5" value="${existing?.sleepHours || ''}" placeholder="Hours" style="flex: 1;" required>
+                    <input type="number" id="rdSleepMins" name="sleepMins" min="0" max="45" step="15" value="${existing?.sleepMins || '0'}" placeholder="Mins" style="width: 80px;">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="rdSleepQuality">Sleep Quality (1-10)</label>
+                <input type="range" id="rdSleepQuality" name="sleepQuality" min="1" max="10" value="${existing?.sleepQuality || 7}" class="range-input" oninput="document.getElementById('rdSleepQualityValue').textContent = this.value">
+                <div style="text-align: right; font-family: var(--font-mono); color: var(--accent-primary);"><span id="rdSleepQualityValue">${existing?.sleepQuality || 7}</span>/10</div>
+            </div>
+
+            <div class="form-group">
+                <label for="rdSoreness">Muscle Soreness (1-10)</label>
+                <input type="range" id="rdSoreness" name="soreness" min="1" max="10" value="${existing?.soreness || 3}" class="range-input" oninput="document.getElementById('rdSorenessValue').textContent = this.value">
+                <div style="text-align: right; font-family: var(--font-mono); color: var(--accent-warning);"><span id="rdSorenessValue">${existing?.soreness || 3}</span>/10 <span style="color: var(--fg-muted); font-size: 0.7rem;">(1=Fresh, 10=Very Sore)</span></div>
+            </div>
+
+            <div class="form-group">
+                <label for="rdEnergy">Energy Level (1-10)</label>
+                <input type="range" id="rdEnergy" name="energy" min="1" max="10" value="${existing?.energy || 7}" class="range-input" oninput="document.getElementById('rdEnergyValue').textContent = this.value">
+                <div style="text-align: right; font-family: var(--font-mono); color: var(--accent-info);"><span id="rdEnergyValue">${existing?.energy || 7}</span>/10</div>
+            </div>
+
+            <div class="form-group">
+                <label for="rdMood">Mood / Motivation (1-10)</label>
+                <input type="range" id="rdMood" name="mood" min="1" max="10" value="${existing?.mood || 7}" class="range-input" oninput="document.getElementById('rdMoodValue').textContent = this.value">
+                <div style="text-align: right; font-family: var(--font-mono); color: var(--accent-success);"><span id="rdMoodValue">${existing?.mood || 7}</span>/10</div>
+            </div>
+
+            <div class="form-group">
+                <label for="rdNotes">Notes (optional)</label>
+                <textarea id="rdNotes" name="notes" rows="3" placeholder="Any aches, stress, excitement...">${existing?.notes || ''}</textarea>
+            </div>
+
+            <div style="display: flex; gap: var(--space-sm);">
+                <button type="submit" class="btn btn-primary btn-lg" style="flex: 1;">Save Check-in</button>
+                <button type="button" class="btn btn-secondary btn-lg" id="skipReadiness" style="flex: 1;">Skip Today</button>
+            </div>
+            
+            <p style="font-size: 0.7rem; color: var(--fg-muted); text-align: center;">Based on your inputs, we'll suggest intensity adjustments for today's workout.</p>
+        </form>
+    `;
+
+    $('#readinessForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const formData = new FormData(e.target);
+        const data = {
+            sleepHours: parseFloat(formData.get('sleepHours')) || 0,
+            sleepMins: parseInt(formData.get('sleepMins')) || 0,
+            sleepQuality: parseInt(formData.get('sleepQuality')) || 7,
+            soreness: parseInt(formData.get('soreness')) || 3,
+            energy: parseInt(formData.get('energy')) || 7,
+            mood: parseInt(formData.get('mood')) || 7,
+            notes: formData.get('notes') || ''
+        };
+        saveReadinessLog(today, data);
+        closeModal('readinessModal');
+        showReadinessFeedback(data);
+    });
+
+    $('#skipReadiness')?.addEventListener('click', () => closeModal('readinessModal'));
+    $('#closeReadiness')?.onclick = () => closeModal('readinessModal');
+
+    modal.hidden = false;
+    setTimeout(() => $('#rdSleepHours')?.focus(), 100);
+}
+
+function showReadinessFeedback(data) {
+    let message = '📋 Readiness saved. ';
+    const total = data.sleepQuality + (11 - data.soreness) + data.energy + data.mood;
+    const avg = total / 4;
+
+    if (avg >= 8) {
+        message += '🔥 You\'re primed! Push hard today.';
+    } else if (avg >= 6) {
+        message += '✅ Good to go. Train as planned.';
+    } else if (avg >= 4) {
+        message += '⚠️ Moderate readiness. Consider reducing volume 20% or focus on technique.';
+    } else {
+        message += '🛑 Low readiness. Consider active recovery or mobility only. Listen to your body.';
+    }
+
+    // Also check sleep
+    const sleepHours = data.sleepHours + data.sleepMins / 60;
+    if (sleepHours < 7) {
+        message += '\n💤 Sleep under 7h — prioritize recovery today.';
+    }
+
+    alert(message);
+}
+
+// ========================================
+// NEW FEATURE: Bodyweight Log Modal
+// ========================================
+function openBodyweightModal() {
+    const modal = $('#bodyweightModal');
+    if (!modal) return;
+
+    const history = getBodyweightHistory();
+    const today = getISODate(new Date());
+    const todayLog = getBodyweightLog(today);
+    const unit = State.settings.bodyweightUnit || 'kg';
+
+    $('#bodyweightContent').innerHTML = `
+        <div style="margin-bottom: var(--space-lg);">
+            <label style="display: block; margin-bottom: var(--space-sm); font-weight: 600;">Log Today's Weight (${unit})</label>
+            <div style="display: flex; gap: var(--space-sm);">
+                <input type="number" id="bwWeight" name="weight" min="30" max="200" step="0.1" value="${todayLog?.weight || ''}" placeholder="e.g., 65.5" style="flex: 1;" required>
+                <button type="button" class="btn btn-primary" id="saveBodyweight">Save</button>
+            </div>
+            <div style="display: flex; gap: var(--space-sm); margin-top: var(--space-sm);">
+                <label class="btn btn-secondary" style="flex: 1; cursor: pointer;">
+                    <input type="radio" name="bwUnit" value="kg" ${unit === 'kg' ? 'checked' : ''} style="display: none;"> kg
+                </label>
+                <label class="btn btn-secondary" style="flex: 1; cursor: pointer;">
+                    <input type="radio" name="bwUnit" value="lbs" ${unit === 'lbs' ? 'checked' : ''} style="display: none;"> lbs
+                </label>
+            </div>
+        </div>
+
+        ${history.length > 0 ? `
+        <div style="border-top: 1px solid var(--border-primary); padding-top: var(--space-lg);">
+            <h4 style="margin-bottom: var(--space-md);">History</h4>
+            <canvas id="bodyweightChart" width="400" height="200" style="max-width: 100%;"></canvas>
+            <div class="history-list" id="bodyweightHistory" style="margin-top: var(--space-lg); max-height: 200px; overflow-y: auto;"></div>
+        </div>
+        ` : '<p style="color: var(--fg-muted); text-align: center; padding: var(--space-xl);">No weight logs yet. Start tracking!</p>'}
+    `;
+
+    // Draw chart
+    if (history.length > 0) drawBodyweightChart('bodyweightChart', history, unit);
+
+    // Render history list
+    const historyEl = $('#bodyweightHistory');
+    if (historyEl) {
+        historyEl.innerHTML = [...history].reverse().slice(0, 20).map(log => `
+            <div class="history-exercise" style="justify-content: space-between; padding: var(--space-sm); border-bottom: 1px solid var(--border-primary);">
+                <span>${formatDateFull(log.date)}</span>
+                <strong>${log.weight} ${log.unit}</strong>
+            </div>
+        `).join('');
+    }
+
+    $('#saveBodyweight')?.addEventListener('click', () => {
+        const weight = parseFloat($('#bwWeight')?.value);
+        const unitVal = document.querySelector('input[name="bwUnit"]:checked')?.value || 'kg';
+        if (!weight || weight < 30 || weight > 200) { alert('Enter valid weight'); return; }
+        State.settings.bodyweightUnit = unitVal;
+        saveToStorage('settings', State.settings);
+        saveBodyweightLog(today, weight, unitVal);
+        openBodyweightModal(); // Refresh
+    });
+
+    $$('input[name="bwUnit"]').forEach(r => r.addEventListener('change', () => {
+        State.settings.bodyweightUnit = r.value;
+        saveToStorage('settings', State.settings);
+        openBodyweightModal();
+    }));
+
+    $('#closeBodyweight')?.onclick = () => closeModal('bodyweightModal');
+    modal.hidden = false;
+    setTimeout(() => $('#bwWeight')?.focus(), 100);
+}
+
+function drawBodyweightChart(canvasId, data, unit) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    const padding = 40;
+
+    ctx.clearRect(0, 0, w, h);
+
+    if (data.length < 2) {
+        ctx.fillStyle = '#3b82f6';
+        ctx.beginPath();
+        ctx.arc(w/2, h/2, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#71717a';
+        ctx.font = '12px JetBrains Mono';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${data[0].weight} ${unit}`, w/2, h/2 + 30);
+        return;
+    }
+
+    const weights = data.map(d => d.weight);
+    const minVal = Math.min(...weights), maxVal = Math.max(...weights);
+    const valRange = maxVal - minVal || 1;
+
+    // Axes
+    ctx.strokeStyle = '#3f3f46';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padding, padding);
+    ctx.lineTo(padding, h - padding);
+    ctx.lineTo(w - padding, h - padding);
+    ctx.stroke();
+
+    // Line
+    ctx.strokeStyle = '#3b82f6';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    data.forEach((d, i) => {
+        const x = padding + (w - 2*padding) * i / (data.length - 1);
+        const y = h - padding - (h - 2*padding) * (d.weight - minVal) / valRange;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Points
+    ctx.fillStyle = '#3b82f6';
+    data.forEach((d, i) => {
+        const x = padding + (w - 2*padding) * i / (data.length - 1);
+        const y = h - padding - (h - 2*padding) * (d.weight - minVal) / valRange;
+        ctx.beginPath();
+        ctx.arc(x, y, 5, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // Labels
+    ctx.fillStyle = '#71717a';
+    ctx.font = '11px JetBrains Mono';
+    ctx.textAlign = 'center';
+    data.forEach((d, i) => {
+        const x = padding + (w - 2*padding) * i / (data.length - 1);
+        if (i % Math.max(1, Math.ceil(data.length / 6)) === 0 || i === data.length - 1) {
+            ctx.fillText(formatDate(d.date).split(' ')[1], x, h - padding + 18);
+        }
+    });
+    ctx.textAlign = 'right';
+    for (let i = 0; i <= 4; i++) {
+        const val = minVal + valRange * (4-i) / 4;
+        const y = padding + (h - 2*padding) * i / 4;
+        ctx.fillText(val.toFixed(1) + ' ' + unit, padding - 8, y + 4);
+    }
+}
+
+// ========================================
+// NEW FEATURE: Pain/Injury Log Modal
+// ========================================
+function openPainLogModal() {
+    const modal = $('#painLogModal');
+    if (!modal) return;
+
+    const today = getISODate(new Date());
+    const todayLogs = getPainLogs(today);
+    const history = getPainHistory();
+
+    $('#painLogContent').innerHTML = `
+        <div style="margin-bottom: var(--space-lg); padding: var(--space-md); background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.2); border-radius: var(--radius-md);">
+            <h4 style="margin-bottom: var(--space-md); color: var(--accent-primary);">Log Pain for Today</h4>
+            <form id="painLogForm" style="display: flex; flex-direction: column; gap: var(--space-md);">
+                <div class="form-group">
+                    <label for="plJoint">Joint / Area</label>
+                    <select id="plJoint" name="joint" required>
+                        <option value="">Select...</option>
+                        <option value="knee_left">Left Knee</option>
+                        <option value="knee_right">Right Knee</option>
+                        <option value="shoulder_left">Left Shoulder</option>
+                        <option value="shoulder_right">Right Shoulder</option>
+                        <option value="elbow_left">Left Elbow</option>
+                        <option value="elbow_right">Right Elbow</option>
+                        <option value="lower_back">Lower Back</option>
+                        <option value="upper_back">Upper Back / Neck</option>
+                        <option value="hip_left">Left Hip</option>
+                        <option value="hip_right">Right Hip</option>
+                        <option value="ankle_left">Left Ankle</option>
+                        <option value="ankle_right">Right Ankle</option>
+                        <option value="wrist_left">Left Wrist</option>
+                        <option value="wrist_right">Right Wrist</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="plSeverity">Severity (1-10)</label>
+                    <input type="range" id="plSeverity" name="severity" min="1" max="10" value="3" class="range-input" oninput="document.getElementById('plSeverityValue').textContent = this.value">
+                    <div style="text-align: right; font-family: var(--font-mono); color: var(--accent-primary);"><span id="plSeverityValue">3</span>/10 <span style="color: var(--fg-muted); font-size: 0.7rem;">(1=Mild awareness, 10=Sharp/debilitating)</span></div>
+                </div>
+                <div class="form-group">
+                    <label for="plNotes">Notes (what triggered it, what helps, etc.)</label>
+                    <textarea id="plNotes" name="notes" rows="2" placeholder="e.g., Felt during Bulgarian split squats, better after warmup..."></textarea>
+                </div>
+                <button type="submit" class="btn btn-danger btn-lg">Log Pain</button>
+            </form>
+        </div>
+
+        ${history.length > 0 ? `
+        <div>
+            <h4 style="margin-bottom: var(--space-md);">Recent Pain Logs</h4>
+            <div class="history-list" id="painHistory" style="max-height: 300px; overflow-y: auto;"></div>
+        </div>
+        ` : '<p style="color: var(--fg-muted); text-align: center; padding: var(--space-xl);">No pain logs yet. Great job staying healthy!</p>'}
+    `;
+
+    // Render history
+    const historyEl = $('#painHistory');
+    if (historyEl) {
+        historyEl.innerHTML = history.slice(0, 30).map(log => {
+            const jointLabels = {
+                knee_left: 'Left Knee', knee_right: 'Right Knee',
+                shoulder_left: 'Left Shoulder', shoulder_right: 'Right Shoulder',
+                elbow_left: 'Left Elbow', elbow_right: 'Right Elbow',
+                lower_back: 'Lower Back', upper_back: 'Upper Back / Neck',
+                hip_left: 'Left Hip', hip_right: 'Right Hip',
+                ankle_left: 'Left Ankle', ankle_right: 'Right Ankle',
+                wrist_left: 'Left Wrist', wrist_right: 'Right Wrist',
+                other: 'Other'
+            };
+            const severityColor = log.severity >= 7 ? 'var(--accent-primary)' : log.severity >= 4 ? 'var(--accent-warning)' : 'var(--accent-success)';
+            return `
+                <div class="history-exercise" style="padding: var(--space-md); border-bottom: 1px solid var(--border-primary);">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: var(--space-xs);">
+                        <strong>${jointLabels[log.joint] || log.joint}</strong>
+                        <span style="font-family: var(--font-mono); color: ${severityColor};">${log.severity}/10</span>
+                    </div>
+                    <div style="font-size: 0.8rem; color: var(--fg-secondary);">${formatDateFull(log.date)}</div>
+                    ${log.notes ? `<div style="font-size: 0.75rem; color: var(--fg-muted); margin-top: var(--space-xs); font-style: italic;">"${log.notes}"</div>` : ''}
+                </div>
+            `;
+        }).join('');
+    }
+
+    $('#painLogForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const formData = new FormData(e.target);
+        savePainLog(today, formData.get('joint'), formData.get('severity'), formData.get('notes'));
+        openPainLogModal(); // Refresh
+    });
+
+    $('#closePainLog')?.onclick = () => closeModal('painLogModal');
+    modal.hidden = false;
+}
+
+// ========================================
+// NEW FEATURE: Weekly Summary Modal
+// ========================================
+function showWeeklySummary(week = State.currentWeek) {
+    const modal = $('#weeklySummaryModal');
+    if (!modal) return;
+
+    const startDate = getProgramStartDate();
+    const weekStartOffset = (week - 1) * 7;
+    const weekStartDate = addDays(startDate, weekStartOffset);
+    const weekEndDate = addDays(weekStartDate, 6);
+
+    // Calculate stats for this week
+    let workoutsDone = 0;
+    let totalSets = 0;
+    let totalReps = 0;
+    let totalDuration = 0;
+    const exercisesDone = new Set();
+
+    for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
+        const dayKey = `w${week}_d${dayIndex}`;
+        if (State.completedDays.has(dayKey)) {
+            workoutsDone++;
+            const dayData = State.program.schedule[dayIndex];
+            if (dayData && !dayData.isRestDay) {
+                totalDuration += dayData.estimatedDurationMinutes;
+                dayData.sections.forEach(section => {
+                    section.exercises.forEach(ex => {
+                        const exKey = `w${week}_d${dayIndex}_${ex.id}`;
+                        if (State.completedExercises.has(exKey)) {
+                            exercisesDone.add(ex.id);
+                        }
+                        const logs = State.exerciseLogs.get(exKey) || [];
+                        logs.forEach(log => {
+                            if (log.week === week) {
+                                totalSets++;
+                                totalReps += log.reps;
+                            }
+                        });
+                    });
+                });
+            }
+        }
+    }
+
+    // Readiness avg for week
+    const readinessHistory = getReadinessHistory();
+    const weekReadiness = readinessHistory.filter(r => {
+        const rDate = new Date(r.date + 'T00:00:00');
+        const wStart = new Date(weekStartDate + 'T00:00:00');
+        const wEnd = new Date(weekEndDate + 'T00:00:00');
+        return rDate >= wStart && rDate <= wEnd;
+    });
+    let avgReadiness = 0;
+    if (weekReadiness.length > 0) {
+        const total = weekReadiness.reduce((sum, r) => sum + r.sleepQuality + (11 - r.soreness) + r.energy + r.mood, 0);
+        avgReadiness = Math.round(total / (weekReadiness.length * 4) * 10) / 10;
+    }
+
+    // Bodyweight change
+    const bwHistory = getBodyweightHistory();
+    const weekBW = bwHistory.filter(b => {
+        const bDate = new Date(b.date + 'T00:00:00');
+        const wStart = new Date(weekStartDate + 'T00:00:00');
+        const wEnd = new Date(weekEndDate + 'T00:00:00');
+        return bDate >= wStart && bDate <= wEnd;
+    });
+    let bwChange = 0;
+    if (weekBW.length >= 2) {
+        bwChange = Math.round((weekBW[weekBW.length - 1].weight - weekBW[0].weight) * 10) / 10;
+    }
+
+    const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const dayStatus = dayNames.map((name, i) => {
+        const dayKey = `w${week}_d${i}`;
+        const completed = State.completedDays.has(dayKey);
+        const dayData = State.program.schedule[i];
+        return { name, completed, focus: dayData?.focus || 'Rest', isRest: dayData?.isRestDay };
+    });
+
+    $('#weeklySummaryContent').innerHTML = `
+        <div class="weekly-summary-header">
+            <h3 style="margin: 0;">Week ${week} Summary</h3>
+            <span style="font-family: var(--font-mono); color: var(--fg-secondary);">${formatDate(weekStartDate)} – ${formatDate(weekEndDate)}</span>
+        </div>
+
+        <div class="history-stats" style="margin: var(--space-lg) 0;">
+            <div class="stat-card"><div class="stat-value">${workoutsDone}/7</div><div class="stat-label">Workouts Done</div></div>
+            <div class="stat-card"><div class="stat-value">${totalSets}</div><div class="stat-label">Total Sets</div></div>
+            <div class="stat-card"><div class="stat-value">${totalReps}</div><div class="stat-label">Total Reps</div></div>
+            <div class="stat-card"><div class="stat-value">${totalDuration}</div><div class="stat-label">Min Trained</div></div>
+            ${weekReadiness.length ? `<div class="stat-card"><div class="stat-value">${avgReadiness}/10</div><div class="stat-label">Avg Readiness</div></div>` : ''}
+            ${bwChange !== 0 ? `<div class="stat-card"><div class="stat-value" style="color: ${bwChange > 0 ? 'var(--accent-primary)' : 'var(--accent-success)'};">${bwChange > 0 ? '+' : ''}${bwChange}kg</div><div class="stat-label">Weight Change</div></div>` : ''}
+        </div>
+
+        <div style="margin: var(--space-lg) 0;">
+            <h4 style="margin-bottom: var(--space-md);">Day-by-Day</h4>
+            <div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--space-xs);">
+                ${dayStatus.map(d => `
+                    <div class="calendar-day ${d.completed ? 'completed' : ''} ${d.isRest ? 'future' : ''}" style="padding: var(--space-md) var(--space-xs); text-align: center; min-height: 80px; display: flex; flex-direction: column; justify-content: center;">
+                        <div style="font-weight: 700; font-size: 1.2rem; color: ${d.completed ? 'var(--accent-success)' : d.isRest ? 'var(--fg-muted)' : 'var(--fg-primary)'};">${d.name.slice(0,1)}</div>
+                        <div style="font-size: 0.6rem; text-transform: uppercase; color: var(--fg-muted);">${d.name}</div>
+                        ${d.completed ? '<div style="color: var(--accent-success);">✓</div>' : d.isRest ? '<div style="color: var(--accent-info);">🛌</div>' : '<div style="color: var(--fg-muted); font-size: 0.7rem;">—</div>'}
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+
+        ${weekReadiness.length ? `
+        <div style="margin: var(--space-lg) 0; padding: var(--space-md); background: var(--bg-tertiary); border-radius: var(--radius-md);">
+            <h4 style="margin-bottom: var(--space-sm);">📈 Readiness Trends</h4>
+            <canvas id="weeklyReadinessChart" width="400" height="150" style="max-width: 100%;"></canvas>
+        </div>
+        ` : ''}
+
+        <button class="btn btn-primary btn-full" id="exportWeeklyCSV" style="margin-top: var(--space-lg);">📥 Export Week ${week} to CSV</button>
+    `;
+
+    // Draw readiness chart
+    if (weekReadiness.length > 0) drawWeeklyReadinessChart('weeklyReadinessChart', weekReadiness);
+
+    $('#exportWeeklyCSV')?.addEventListener('click', () => exportWeeklyCSV(week));
+    $('#closeWeeklySummary')?.onclick = () => closeModal('weeklySummaryModal');
+
+    modal.hidden = false;
+}
+
+function drawWeeklyReadinessChart(canvasId, data) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    const padding = 40;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // Sort by date
+    data = [...data].sort((a,b) => a.date.localeCompare(b.date));
+
+    // Axes
+    ctx.strokeStyle = '#3f3f46';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padding, padding);
+    ctx.lineTo(padding, h - padding);
+    ctx.lineTo(w - padding, h - padding);
+    ctx.stroke();
+
+    const metrics = [
+        { key: 'sleepQuality', label: 'Sleep Quality', color: '#3b82f6' },
+        { key: 'energy', label: 'Energy', color: '#22c55e' },
+        { key: 'mood', label: 'Mood', color: '#a855f7' },
+        { key: 'soreness', label: 'Soreness (inv)', color: '#f97316' }
+    ];
+
+    metrics.forEach(m => {
+        ctx.strokeStyle = m.color;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        data.forEach((d, i) => {
+            let val = d[m.key];
+            if (m.key === 'soreness') val = 11 - val; // Invert
+            const x = padding + (w - 2*padding) * i / Math.max(1, data.length - 1);
+            const y = h - padding - (h - 2*padding) * (val - 1) / 9;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+    });
+
+    // Legend
+    ctx.font = '10px JetBrains Mono';
+    ctx.textAlign = 'left';
+    metrics.forEach((m, i) => {
+        ctx.fillStyle = m.color;
+        ctx.fillRect(padding + i * 90, padding - 25, 12, 12);
+        ctx.fillStyle = '#71717a';
+        ctx.fillText(m.label, padding + i * 90 + 16, padding - 16);
+    });
+}
+
+// ========================================
+// NEW FEATURE: Exercise Substitutions Modal
+// ========================================
+function openSubstitutionsModal() {
+    const modal = $('#substitutionsModal');
+    if (!modal) return;
+
+    const substitutions = {
+        'Bulgarian Split Squats': {
+            easier: ['Split Squats (rear foot on floor)', 'Step-Ups (low box)', 'Wall Sit', 'Glute Bridges'],
+            harder: ['Front-Foot Elevated Split Squats', 'Deficit Split Squats', 'Pistol Squat Progression (assisted)']
+        },
+        'Single-Leg RDL': {
+            easier: ['Staggered Stance RDL (both feet down)', 'Wall-Supported RDL', 'Glute Bridges', 'Good Mornings (bodyweight)'],
+            harder: ['Single-Leg RDL + Backpack', 'Single-Leg RDL (eyes closed)', 'Airplane (bodyweight)']
+        },
+        'Single-Leg Calf Raises': {
+            easier: ['Double-Leg Calf Raises', 'Seated Calf Raises', 'Calf Raises holding wall'],
+            harder: ['Deficit Calf Raises', 'Single-Leg Calf Raises + Backpack', 'Explosive Calf Raises']
+        },
+        'Pull-Ups / Chin-Ups': {
+            easier: ['Band-Assisted', 'Negative Only (5 sec down)', 'Australian Rows (low bar)', 'Dead Hangs + Scapular Depressions'],
+            harder: ['Weighted (Backpack)', 'L-Sit Pull-Ups', 'Chest-to-Bar', 'Typewriter Pull-Ups']
+        },
+        'Push-Ups (Archer, Pike, Diamond)': {
+            easier: ['Incline Push-Ups (hands on bench)', 'Knee Push-Ups', 'Wall Push-Ups', 'Band-Assisted'],
+            harder: ['Feet Elevated', 'Pseudo Planche Lean', 'Decline Archer', 'Explosive/Clap Push-Ups']
+        },
+        'Hanging Knee Raises': {
+            easier: ['Lying Leg Raises', 'Dead Bug', 'Knee Tucks on Floor', 'Hanging Knee Raises (straps)'],
+            harder: ['Straight Leg Raises', 'Toes to Bar', 'L-Sit Holds', 'Windshield Wipers']
+        },
+        'Burpees': {
+            easier: ['Step-Back Burpees (no jump)', 'Squat + Plank + Stand', 'Mountain Climbers', 'Incline Burpees (hands on bench)'],
+            harder: ['Burpee + Pull-Up', 'Burpee + Box Jump', 'Burpee + Tuck Jump', 'Single-Leg Burpees']
+        }
+    };
+
+    let html = '<div style="max-height: 60vh; overflow-y: auto;">';
+    for (const [exercise, variants] of Object.entries(substitutions)) {
+        html += `
+            <div style="margin-bottom: var(--space-lg); padding: var(--space-md); background: var(--bg-tertiary); border-radius: var(--radius-md); border: 1px solid var(--border-primary);">
+                <h4 style="margin-bottom: var(--space-sm); color: var(--accent-primary);">${exercise}</h4>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md);">
+                    <div>
+                        <strong style="color: var(--accent-success);">📉 Easier / Regressions</strong>
+                        <ul style="margin: var(--space-sm) 0 0 var(--space-lg); font-size: 0.85rem; color: var(--fg-secondary); line-height: 2;">
+                            ${variants.easier.map(v => `<li>${v}</li>`).join('')}
+                        </ul>
+                    </div>
+                    <div>
+                        <strong style="color: var(--accent-secondary);">📈 Harder / Progressions</strong>
+                        <ul style="margin: var(--space-sm) 0 0 var(--space-lg); font-size: 0.85rem; color: var(--fg-secondary); line-height: 2;">
+                            ${variants.harder.map(v => `<li>${v}</li>`).join('')}
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+    html += '</div>';
+
+    $('#substitutionsContent').innerHTML = html;
+    $('#closeSubstitutions')?.onclick = () => closeModal('substitutionsModal');
+    modal.hidden = false;
+}
+
+// ========================================
+// NEW FEATURE: Program Completion Celebration
+// ========================================
+function checkProgramCompletion() {
+    // Check if all 12 weeks (84 days) are completed
+    const totalDays = 12 * 7;
+    let completedCount = 0;
+    for (let week = 1; week <= 12; week++) {
+        for (let day = 0; day < 7; day++) {
+            if (State.completedDays.has(`w${week}_d${day}`)) completedCount++;
+        }
+    }
+    return completedCount >= totalDays;
+}
+
+function showProgramCompletion() {
+    if (localStorage.getItem('fighter_completion_shown')) return;
+    if (!checkProgramCompletion()) return;
+
+    const modal = $('#completionModal');
+    if (!modal) return;
+
+    const totalWorkouts = State.completedDays.size;
+    const totalSets = [...State.exerciseLogs.values()].flat().length;
+    const totalReps = [...State.exerciseLogs.values()].flat().reduce((a, b) => a + b.reps, 0);
+    const startDate = State.settings.startDate || '2027-01-01';
+    const today = getISODate(new Date());
+    const daysElapsed = daysBetween(startDate, today);
+
+    $('#completionMessage').textContent = `You completed the full 12-week Fighter Workout System!`;
+    $('#completionStats').innerHTML = `
+        <div class="celebration-stat"><span class="celebration-stat-value">${totalWorkouts}</span><span class="celebration-stat-label">Workouts</span></div>
+        <div class="celebration-stat"><span class="celebration-stat-value">${totalSets}</span><span class="celebration-stat-label">Sets</span></div>
+        <div class="celebration-stat"><span class="celebration-stat-value">${totalReps}</span><span class="celebration-stat-label">Reps</span></div>
+        <div class="celebration-stat"><span class="celebration-stat-value">${daysElapsed}</span><span class="celebration-stat-label">Days</span></div>
+    `;
+
+    $('#completionClose').onclick = () => {
+        closeModal('completionModal');
+        localStorage.setItem('fighter_completion_shown', 'true');
+    };
+
+    modal.hidden = false;
+    vibrate([100, 50, 100, 50, 100, 50, 300]);
+    setTimeout(() => $('#completionClose')?.focus(), 100);
+}
+
+// ========================================
+// NEW FEATURE: Export Weekly CSV
+// ========================================
+function exportWeeklyCSV(week) {
+    const startDate = getProgramStartDate();
+    const weekStartOffset = (week - 1) * 7;
+    const weekStartDate = addDays(startDate, weekStartOffset);
+
+    let csv = 'Date,Day,Exercise,Sets,Reps,Weight(kg),RPE\n';
+
+    for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
+        const dayDate = addDays(weekStartDate, dayIndex);
+        const dayData = State.program.schedule[dayIndex];
+        if (!dayData || dayData.isRestDay) continue;
+
+        dayData.sections.forEach(section => {
+            section.exercises.forEach(ex => {
+                const exKey = `w${week}_d${dayIndex}_${ex.id}`;
+                const logs = State.exerciseLogs.get(exKey) || [];
+                logs.filter(log => log.week === week).forEach(log => {
+                    csv += `${dayDate},Day ${dayIndex + 1} (${dayData.focus}),${ex.name},${log.setNum},${log.reps},${log.weight || ''},${log.rpe || ''}\n`;
+                });
+            });
+        });
+    }
+
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `fighter-workout-week-${week}-${weekStartDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+// ========================================
+// NEW FEATURE: Check & Show Readiness on App Load
+// ========================================
+function checkAndShowReadiness() {
+    if (!State.settings.showReadinessCheckin) return;
+    const today = getISODate(new Date());
+    if (!getReadinessLog(today)) {
+        // Show after a short delay so UI is ready
+        setTimeout(() => showReadinessCheckin(), 1500);
+    }
+}
+
+// ========================================
 // PAIN CHECK (Before Workout Mode)
 // ========================================
 function showPainCheck() {
@@ -1949,6 +2961,11 @@ async function init() {
     State.settings = { ...State.settings, ...loadFromStorage('settings', {}) };
     State.settings.reducedMotion = prefersReducedMotion();
 
+    // Load new features state
+    State.bodyweightLogs = new Map(Object.entries(loadFromStorage('bodyweightLogs', {})));
+    State.painLogs = new Map(Object.entries(loadFromStorage('painLogs', {})));
+    State.readinessLogs = new Map(Object.entries(loadFromStorage('readinessLogs', {})));
+
     // Load workout data
     try {
         const response = await fetch('assets/data/workout.json');
@@ -1987,6 +3004,12 @@ async function init() {
         }, 1000);
     }
 
+    // New: Check and show daily readiness check-in
+    checkAndShowReadiness();
+
+    // New: Check for program completion
+    setTimeout(() => checkProgramCompletion(), 2000);
+
     renderMainContent();
 
     // Event listeners
@@ -2019,6 +3042,11 @@ async function init() {
             if (e.target === overlay) closeAllModals();
         });
     });
+
+    // Setup daily reminder if enabled
+    if (State.settings.dailyReminderEnabled) {
+        setupDailyReminder();
+    }
 
     // Service Worker registration (relative path for GitHub Pages)
     if ('serviceWorker' in navigator) {

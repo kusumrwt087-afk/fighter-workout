@@ -1278,6 +1278,65 @@ strong { color: var(--fg-primary); }
 }
 
 /* ========================================
+   RANGE INPUT (for readiness check-in)
+   ======================================== */
+.range-input {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--bg-tertiary);
+    outline: none;
+    cursor: pointer;
+}
+.range-input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--accent-primary);
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+.range-input::-webkit-slider-thumb:hover {
+    transform: scale(1.2);
+    box-shadow: var(--shadow-glow);
+}
+.range-input::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--accent-primary);
+    cursor: pointer;
+    border: none;
+    box-shadow: var(--shadow-sm);
+}
+
+/* ========================================
+   READINESS INDICATOR
+   ======================================== */
+.readiness-indicator {
+    animation: slideDown var(--transition-normal) ease;
+}
+
+/* ========================================
+   QUICK ACTIONS
+   ======================================== */
+.quick-actions .btn {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.3;
+}
+
+/* ========================================
+   HISTORY / PROGRESS VIEW - Bodyweight Chart
+   ======================================== */
+.chart-canvas { width: 100%; height: 200px; max-width: 100%; }
+
+/* ========================================
    PRINT STYLES
    ======================================== */
 @media print {

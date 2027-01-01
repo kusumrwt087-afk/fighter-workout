@@ -4,7 +4,7 @@
  * Version bump to force updates
  */
 
-const CACHE_NAME = 'fighter-workout-v3';
+const CACHE_NAME = 'fighter-workout-v4';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
